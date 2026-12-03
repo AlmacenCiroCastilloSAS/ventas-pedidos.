@@ -874,3 +874,85 @@ tr.detalle-fila td { background: var(--fondo-2); }
 .nc-info { margin-top: 10px; padding: 12px 14px; border: 2px solid var(--linea); border-radius: 12px; background: #FAFBFD; display: flex; flex-direction: column; gap: 6px; font-size: 15px; }
 .nc-info-f { display: flex; gap: 14px; align-items: baseline; flex-wrap: wrap; }
 .fila-des.sub { font-size: 14px; color: var(--gris-2); padding-left: 12px; }
+
+/* ---- Alertas de facturación ---- */
+.modo.alertas { background: #7C2D12; min-height: 120px; }
+.af-num { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 24px; padding: 0 7px; border-radius: 999px; background: #7C2D12; color: #FFF; font-size: 13px; font-weight: 700; margin-left: 6px; }
+.af-num.grande { min-width: 32px; height: 32px; font-size: 18px; background: #FFF; color: #7C2D12; vertical-align: middle; }
+.conta-sub.sel .af-num { background: #FFF; color: #7C2D12; }
+.af-col { flex-basis: 100%; max-width: 1640px; }
+.af-fecha { align-items: center; gap: 14px; }
+.af-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.af-kpi { text-align: left; font: inherit; color: var(--tinta); cursor: pointer; border-radius: 14px; padding: 10px 16px; display: flex; flex-direction: column; gap: 2px; border: 2px solid; border-left-width: 8px; }
+.af-kpi .t { font-weight: 700; }
+.af-kpi b { font-size: 34px; line-height: 1.1; }
+.af-kpi .s { font-size: 14px; color: var(--gris); }
+.af-kpi.iva { background: #FFF8F5; border-color: #E8B9A3; border-left-color: #7C2D12; } .af-kpi.iva .t { color: #7C2D12; }
+.af-kpi.dian { background: #FFFBEE; border-color: #E0B341; border-left-color: #B7791F; } .af-kpi.dian .t { color: #7A4E0B; }
+.af-kpi.nota { background: #F5F9FE; border-color: #8FB3E0; border-left-color: #0B3D91; } .af-kpi.nota .t { color: #0B3D91; }
+.af-kpi.ok { background: #F3FAF5; border-color: #A7CDB5; border-left-color: #1F5F3F; } .af-kpi.ok .t { color: #1F5F3F; }
+.af-kpi.sel { box-shadow: 0 0 0 3px var(--tinta) inset; }
+.af-filtros { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.af-chips { display: flex; gap: 8px; flex-wrap: wrap; }
+.af-tabla { background: var(--blanco); border: 2px solid var(--borde); border-radius: 14px; overflow: hidden; }
+.af-tabla table { width: 100%; border-collapse: collapse; font-size: 15px; }
+.af-tabla th { background: #1F5F3F; color: #FFF; font-size: 12px; letter-spacing: .04em; text-transform: uppercase; text-align: left; padding: 8px 12px; white-space: nowrap; }
+.af-tabla th.num, .af-tabla td.num { text-align: right; }
+.af-tabla td { padding: 8px 12px; border-top: 1px solid var(--linea); vertical-align: top; }
+.af-f { cursor: pointer; }
+.af-f:hover td { background: var(--fondo-2); }
+.af-f:focus { outline: none; } .af-f:focus td { box-shadow: inset 0 0 0 2px var(--amarillo); }
+.af-f td:first-child { border-left: 6px solid transparent; }
+.af-f.iva td:first-child { border-left-color: #7C2D12; } .af-f.dian td:first-child { border-left-color: #B7791F; }
+.af-f.nota td:first-child { border-left-color: #0B3D91; } .af-f.ok td:first-child { border-left-color: #1F5F3F; }
+.af-f.abierta td { background: #FFFDF8; }
+.af-que { color: var(--gris); max-width: 620px; }
+.af-flecha { color: var(--gris-2); width: 24px; }
+.af-pill { display: inline-block; border-radius: 999px; padding: 3px 10px; font-size: 13px; font-weight: 700; white-space: nowrap; }
+.af-pill.iva { background: #FDEEE6; color: #7C2D12; } .af-pill.dian { background: #FFF1CC; color: #7A4E0B; }
+.af-pill.nota { background: #E6EEFB; color: #0B3D91; } .af-pill.ok { background: #E7F3EC; color: #1F5F3F; }
+.af-det > td { padding: 0 12px 12px 18px; background: #FFFDF8; border-top: 0; }
+.af-det.iva > td { border-left: 6px solid #7C2D12; } .af-det.dian > td { border-left: 6px solid #B7791F; } .af-det.nota > td { border-left: 6px solid #0B3D91; } .af-det.ok > td { border-left: 6px solid #1F5F3F; }
+.af-det-caja { background: var(--blanco); border: 2px solid var(--borde); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.af-det-cab { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 15px; }
+.af-botones { display: flex; gap: 8px; flex-wrap: wrap; }
+.af-botones a { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; color: var(--tinta); }
+.af-botones .btn-borde { display: inline-flex; align-items: center; gap: 6px; }
+.af-lineas { width: 100%; border-collapse: collapse; font-size: 14px; }
+.af-lineas th { background: none; color: var(--gris-2); font-size: 12px; padding: 3px 6px; text-transform: uppercase; }
+.af-tabla .af-lineas td { padding: 4px 6px; border-top: 1px solid var(--linea); border-left: 0; background: none; }
+.af-lineas td.num { text-align: right; } .af-lineas th.num { text-align: right; }
+.af-lineas td.rev { font-weight: 700; color: #1F5F3F; }
+.af-tabla .af-lineas tr.mala td, .af-lineas tr.mala td { background: #FFF8F5; } .af-lineas tr.mala td.rev { color: #7C2D12; }
+.af-revisar { display: flex; flex-direction: column; gap: 6px; border-top: 2px solid var(--linea); padding-top: 8px; max-width: 720px; }
+.af-revisar label { font-weight: 700; }
+.af-revisar textarea { border: 2px solid var(--tinta); border-radius: 10px; padding: 8px 10px; font: inherit; resize: vertical; }
+.af-revisar .btn { align-self: flex-start; width: auto; min-width: 240px; }
+.af-vacio { padding: 18px; margin: 0; color: var(--gris); }
+.af-pie { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+/* celular */
+.cuerpo:not(.conta-cuerpo) .af-kpis { grid-template-columns: 1fr 1fr; gap: 8px; }
+.cuerpo:not(.conta-cuerpo) .af-kpi { padding: 8px 12px; }
+.cuerpo:not(.conta-cuerpo) .af-kpi .t { font-size: 14px; }
+.cuerpo:not(.conta-cuerpo) .af-kpi b { font-size: 30px; }
+.cuerpo:not(.conta-cuerpo) .af-chips { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; }
+.cuerpo:not(.conta-cuerpo) .af-chips .chip { flex: 0 0 auto; min-height: 44px; }
+.af-ficha { width: 100%; text-align: left; font: inherit; color: var(--tinta); background: var(--blanco); border: 2px solid var(--linea); border-left: 8px solid; border-radius: 14px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; cursor: pointer; }
+.af-ficha.iva { border-left-color: #7C2D12; } .af-ficha.dian { border-left-color: #B7791F; } .af-ficha.nota { border-left-color: #0B3D91; } .af-ficha.ok { border-left-color: #1F5F3F; }
+.af-ficha .fila1, .af-ficha .fila2, .af-linea .fila1 { display: flex; align-items: center; gap: 8px; }
+.af-ficha .fila2 b { font-size: 18px; }
+.af-ficha .dias { font-size: 14px; font-weight: 700; color: var(--gris); }
+.af-ficha .cli { font-size: 15px; } .af-ficha .que { font-size: 14px; color: var(--gris); }
+.af-ficha-det { border-radius: 14px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; border: 2px solid var(--linea); border-left: 8px solid; background: var(--blanco); }
+.af-ficha-det.iva { background: #FFF8F5; border-left-color: #7C2D12; } .af-ficha-det.dian { background: #FFFBEE; border-left-color: #B7791F; }
+.af-ficha-det.nota { background: #F5F9FE; border-left-color: #0B3D91; } .af-ficha-det.ok { background: #F3FAF5; border-left-color: #1F5F3F; }
+.af-ficha-det .af-pill { align-self: flex-start; }
+.af-datos { background: var(--blanco); border: 2px solid var(--linea); border-radius: 14px; padding: 4px 12px; }
+.af-datos div { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0; border-top: 1px solid var(--linea); }
+.af-datos div:first-child { border-top: 0; } .af-datos span { color: var(--gris); }
+.af-h2 { font-size: 17px; margin: 6px 0 0; }
+.af-linea { background: var(--blanco); border: 2px solid var(--linea); border-radius: 14px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; font-size: 15px; }
+.af-linea .rev { font-weight: 700; color: #1F5F3F; }
+.af-linea.mala { background: #FFF8F5; border-color: #7C2D12; } .af-linea.mala .rev { color: #7C2D12; }
+.cuerpo:not(.conta-cuerpo) .af-botones .btn-borde { min-height: 48px; flex: 1 1 auto; justify-content: center; }
+.cuerpo:not(.conta-cuerpo) .af-revisar .btn { width: 100%; }

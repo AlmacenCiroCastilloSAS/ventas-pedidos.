@@ -485,6 +485,9 @@ VISTAS.inicio = () => {
       </button>` : `<button type="button" class="modo conta" disabled aria-disabled="true">
         <span class="fila">${IC.conta(40)}<span><span class="nombre" style="font-size:26px">Contabilidad</span> <span class="etiqueta">Solo en PC</span><br><span class="desc">En celular estará disponible más adelante</span></span></span>
       </button>`}
+      ${esAdmin() ? `<button type="button" class="modo alertas" data-accion="irAlertas">
+        <span class="fila">${ICA.alerta(40)}<span><span class="nombre" style="font-size:26px">Alertas de facturación</span>${S.af.pendientes ? ` <span class="af-num grande">${S.af.pendientes}</span>` : ''}<br><span class="desc">IVA y facturas pendientes ante la DIAN</span></span></span>
+      </button>` : ''}
       ${esAdmin() ? `<button type="button" class="modo admin" data-accion="ir" data-v="admin">
         <span class="fila">${IC.panel(40)}<span><span class="nombre" style="font-size:26px">Panel de control</span><br><span class="desc">Pedidos, recorridos y stock</span></span></span>
       </button>` : ''}`,

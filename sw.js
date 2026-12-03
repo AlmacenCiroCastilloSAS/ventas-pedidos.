@@ -1,7 +1,7 @@
 // Guarda una copia de la app en el celular para que abra sin señal.
 // Al publicar cambios, subir el número de VERSION para que los celulares
 // reciban el aviso "Hay una actualización".
-const VERSION = 'vp-1.8.1';
+const VERSION = 'vp-1.9.0';
 const ARCHIVOS = [
   './',
   './index.html',
@@ -11,6 +11,7 @@ const ARCHIVOS = [
   './js/contabilidad.js',
   './js/puntoventa.js',
   './js/cemento.js',
+  './js/alertas.js',
   './manifest.webmanifest',
   './icons/icon-192.png',
   './icons/icon-512.png',
