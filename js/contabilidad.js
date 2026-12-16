@@ -354,6 +354,7 @@ function htmlMovs(C, K) {
     ? `${movs.length} movimiento(s) · entradas ${pesos(sg.entradas)} · salidas ${pesos(sg.salidas)}`
       + (correcciones.length ? ' · ' + plural(correcciones.length, 'corrección de factura', 'correcciones de factura') : '')
       + (devoluciones.length ? ' · ' + plural(devoluciones.length, 'devolución en efectivo', 'devoluciones en efectivo') : '')
+      + (sinCaja.filter((n) => n.facturaContado).length ? ' · ' + plural(sinCaja.filter((n) => n.facturaContado).length, 'posible devolución por confirmar', 'posibles devoluciones por confirmar') : '')
       + (movs.some((m) => m.alerta) ? ` · ${movs.filter((m) => m.alerta).length} alerta(s)` : '')
     : C.cargando ? 'Consultando Siigo…' : 'Sin datos de Siigo';
   let cuerpo = '';
@@ -424,7 +425,12 @@ function detalleNC(m) {
   if (m.nc) {
     const x = m.nc;
     if (x.tipo === 'correccion') return `↩ Reversa la ${h(x.factura)} · ${x.segunCorreccion ? 'nota con forma de pago ' + h(x.formaPago) + ': se resta el efectivo de la factura original' : 'forma de pago ' + h(m.formaPago || '')}`;
-    return `<span class="pastilla dev">Devolución en efectivo</span> <span class="tenue">de la ${h(x.factura || 'factura')}${x.facturaFecha ? ' (' + h(fechaCortaISO(x.facturaFecha)) + ')' : ''}${x.segunFactura ? ' · sin forma de pago en Siigo: se tomó la de la factura' : ''}</span>`;
+    if (x.confirmada) {
+      const C = S.caja, ocupado = C && C.devEnviando === x.comprobante;
+      return `<span class="pastilla dev">Devolución en efectivo</span> <span class="tenue">de la ${h(x.factura || 'factura')} · confirmada por ${h(x.confirmada.por || '—')}${x.confirmada.rp ? ' con el ' + h(x.confirmada.rp) : ''}</span>
+        ${C && !C.edicion ? `<button type="button" class="enlace" data-accion="cajaDevDeshacer" data-n="${h(x.comprobante)}" ${ocupado ? 'disabled' : ''}>${ocupado ? 'Deshaciendo…' : 'Deshacer'}</button>` : ''}`;
+    }
+    return `<span class="pastilla dev">Devolución en efectivo</span>${x.automatica ? ' <span class="pastilla ed">Automática</span>' : ''} <span class="tenue">de la ${h(x.factura || 'factura')}${x.facturaFecha ? ' (' + h(fechaCortaISO(x.facturaFecha)) + ')' : ''}${x.segunFactura ? ' · sin forma de pago en Siigo: se tomó la de la factura' : ''}${x.automatica ? ' · en Siigo quedó como saldo a favor; se resta sola' : ''}</span>`;
   }
   if (m.reemplazaA) return `<span class="tenue">Reemplaza a la ${h(m.reemplazaA)}${detalleMov(m) ? ' · ' + h(detalleMov(m)) : ''}</span>`;
   return `<span class="tenue">${h(detalleMov(m))}</span>`;
@@ -432,11 +438,48 @@ function detalleNC(m) {
 
 /** Notas crédito del día que no movieron efectivo (no cuentan en el cuadre). */
 function htmlNotasSinCaja(lista) {
-  if (!lista.length) return '';
-  return `<div class="nc-info"><b>Notas crédito que no movieron efectivo (${lista.length}) · no cuentan en el cuadre</b>
-    ${lista.map((n) => `<span class="nc-info-f"><b>${h(n.comprobante)}</b><span>${h(n.nombre || n.ident)}</span>
-      <span class="tenue">Sobre la ${h(n.factura || 'factura')}${n.facturaContado ? ' (de contado)' : ''} · forma de pago ${h(n.formaPago)}</span>
-      <span class="grow"></span><span>${pesos(n.total)}</span></span>`).join('')}</div>`;
+  if (!lista || !lista.length) return '';
+  const C = S.caja || {};
+  const posibles = lista.filter((n) => n.facturaContado);
+  const otras = lista.filter((n) => !n.facturaContado);
+  const posible = (n) => {
+    const ocupado = C.devEnviando === n.comprobante;
+    return `<div class="nc-dev">
+      <div class="nc-dev-cab"><span class="pastilla dev">Posible devolución en efectivo</span>
+        <b>${h(n.comprobante)}</b><span>${h(n.nombre || n.ident)}</span><span class="grow"></span><b>${pesos(n.total)}</b></div>
+      <span class="tenue pequeno">Sobre la ${h(n.factura || 'factura')} (de contado). En Siigo quedó registrada con forma de pago «${h(n.formaPago)}», sin salida de caja.
+        Si el dinero se le devolvió en efectivo con un recibo de pago, confírmalo para que reste de la caja.</span>
+      <div class="nc-dev-acc">
+        <label class="campo-pc nc-dev-rp"><span>Recibo de pago (opcional)</span>
+          <input type="text" placeholder="RP-1-2187" maxlength="20" autocomplete="off" data-devrp="${h(n.comprobante)}" value="${h((C.devRp || {})[n.comprobante] || '')}"></label>
+        <button type="button" class="btn chico verde" data-accion="cajaDevConfirmar" data-n="${h(n.comprobante)}" ${ocupado || C.devEnviando ? 'disabled' : ''}>${ocupado ? 'Confirmando…' : 'Se devolvió en efectivo'}</button>
+      </div></div>`;
+  };
+  return (posibles.length ? `<div class="nc-info nc-posibles"><b>Notas crédito sobre facturas de contado sin salida de caja (${posibles.length})</b>${posibles.map(posible).join('')}</div>` : '')
+    + (otras.length ? `<div class="nc-info"><b>Notas crédito que no movieron efectivo (${otras.length}) · no cuentan en el cuadre</b>
+    ${otras.map((n) => `<span class="nc-info-f"><b>${h(n.comprobante)}</b><span>${h(n.nombre || n.ident)}</span>
+      <span class="tenue">Sobre la ${h(n.factura || 'factura')} · forma de pago ${h(n.formaPago)}</span>
+      <span class="grow"></span><span>${pesos(n.total)}</span></span>`).join('')}</div>` : '');
+}
+
+/** Confirma o deshace una devolución en efectivo y vuelve a consultar Siigo. */
+async function devolucionCaja(nota, deshacer) {
+  const C = S.caja;
+  if (!C || C.devEnviando) return;
+  if (!navigator.onLine) { aviso('Sin señal: se necesita conexión para confirmar la devolución.', true); return; }
+  C.devEnviando = nota; refrescarCaja();
+  try {
+    await api('confirmarDevolucion', { fecha: C.fecha, nota, rp: (C.devRp || {})[nota] || '', deshacer: !!deshacer });
+    aviso(deshacer ? 'Se deshizo la confirmación de la ' + nota + '.' : 'Devolución de la ' + nota + ' confirmada: ahora resta de la caja.');
+    if (C.devRp) delete C.devRp[nota];
+    C.devEnviando = '';
+    if (C.edicion) await actualizarSiigoEdicion(); else await cargarSiigo(true);
+  } catch (e) {
+    if (e.codigo === 'NO_AUTORIZADO') S.sesionVencida = true;
+    aviso(e.codigo === 'RED' ? 'No se pudo confirmar: sin conexión.' : e.message, true);
+  } finally {
+    C.devEnviando = ''; refrescarCaja();
+  }
 }
 
 function htmlResultado(C, K) {
@@ -770,7 +813,7 @@ function htmlMovsEd(C, K) {
           ${nuevo ? `<td>${est(m)}</td>` : ''}<td><b>${h(m.comprobante)}</b></td><td>${h(m.nombre || m.ident)}</td><td class="tenue detalle-mov">${h(detalleMov(m))}</td>
           <td class="num">${m.entrada ? pesos(m.entrada) : ''}</td><td class="num">${m.salida ? pesos(m.salida) : ''}</td>
           <td>${m.alerta ? `<span class="pastilla error">${h(m.alerta)}</span>` : ''}</td></tr>`).join('')}</tbody>
-      </table></div>`);
+      </table></div>`) + (nuevo ? htmlNotasSinCaja(E.siigoNuevo.notasSinCaja) : '');
   }
   return `<section class="panel" id="caja-movs">
     <button type="button" class="plegable" data-accion="cajaMovs" aria-expanded="${abierto}" aria-controls="caja-movs-lista">
@@ -1229,6 +1272,11 @@ function refrescarHist() { if (vista() === 'cajaHist') render(); }
 /* -------------------------------------------------------------- Acciones */
 
 Object.assign(ACCIONES, {
+  cajaDevConfirmar(d) { devolucionCaja(d.n, false); },
+  cajaDevDeshacer(d) {
+    if (!confirm('¿Deshacer la devolución en efectivo de la ' + d.n + '? Dejará de restar de la caja.')) return;
+    devolucionCaja(d.n, true);
+  },
   irInicio() { irRaiz(['inicio']); },
   irPanel() { irRaiz(['inicio', 'admin']); },
 
@@ -1469,6 +1517,11 @@ function cambiarCantidadGrande(paso) {
 /* --------------------------------------------------------- Casillas */
 
 appEl.addEventListener('input', (e) => {
+  if (e.target.dataset && e.target.dataset.devrp && S.caja) {
+    S.caja.devRp = S.caja.devRp || {};
+    S.caja.devRp[e.target.dataset.devrp] = e.target.value.toUpperCase();
+    return;
+  }
   const el = e.target;
   if (S.caja && vista() === 'conteoGrande' && el.dataset.grande !== undefined) {
     // En pantalla grande se usa una sola forma por denominación: cantidad o valor.

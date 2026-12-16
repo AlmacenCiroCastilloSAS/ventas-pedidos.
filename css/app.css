@@ -956,3 +956,12 @@ tr.detalle-fila td { background: var(--fondo-2); }
 .af-linea.mala { background: #FFF8F5; border-color: #7C2D12; } .af-linea.mala .rev { color: #7C2D12; }
 .cuerpo:not(.conta-cuerpo) .af-botones .btn-borde { min-height: 48px; flex: 1 1 auto; justify-content: center; }
 .cuerpo:not(.conta-cuerpo) .af-revisar .btn { width: 100%; }
+
+/* ---- Devoluciones en efectivo por confirmar (2.9) ---- */
+.nc-posibles { border-color: #E8B9A3; background: #FFF8F5; }
+.nc-dev { display: flex; flex-direction: column; gap: 6px; padding: 10px 0; border-top: 1px solid #F0D5C8; }
+.nc-dev:first-of-type { border-top: 0; }
+.nc-dev-cab { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.nc-dev-acc { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
+.nc-dev-rp { min-width: 180px; max-width: 220px; }
+.nc-dev-rp input { text-transform: uppercase; }
