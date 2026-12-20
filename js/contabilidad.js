@@ -1,11 +1,10 @@
 /* ==========================================================================
  *  Ventas y Pedidos · Contabilidad (solo versión PC)
- *  Cuadre de caja con Siigo e historial de cuadres.
+ *  Cuadre de caja e historial de cuadres.
  *
- *  Al entrar al cuadre se piden a Siigo los movimientos del día (el script
- *  guarda la consulta 5 minutos, así que entrar varias veces no la repite).
- *  "Actualizar desde Siigo" fuerza una consulta nueva, y al guardar el script
- *  vuelve a consultar si los datos tienen más de un minuto.
+ *  Los movimientos de cada día salen de la pestaña "Movimientos de caja" de la
+ *  hoja (la app ya no consulta Siigo). El efectivo contado se guarda en
+ *  "Historial de caja". Editar un cuadre guardado solo cambia el conteo físico.
  *  Usa piezas de app.js: S, VISTAS, ACCIONES, api, Almacen, barra, IC, h, ir…
  * ========================================================================== */
 
@@ -61,8 +60,8 @@ function nuevaCaja(fecha) {
 }
 const horaCaja = (C) => (C.tipo === 'Parcial' ? C.hora : '');
 const claveCaja = (C) => C.fecha + '|' + horaCaja(C);
-/** Datos de Siigo solo si son de la fecha y hora elegidas (al editar: los del cuadre guardado, o los actualizados). */
-const siigoDe = (C) => (C.edicion ? siigoEdicion(C) : C.siigo && C.siigo._clave === claveCaja(C) ? C.siigo : null);
+/** Movimientos (de la pestaña) solo si son de la fecha y hora elegidas. */
+const siigoDe = (C) => (C.siigo && C.siigo._clave === claveCaja(C) ? C.siigo : null);
 
 let guardarCajaT = null;
 function guardarCaja() {
@@ -73,7 +72,7 @@ function guardarCaja() {
   }, 400);
 }
 
-/** Todas las cuentas del cuadre a partir de lo escrito y de Siigo. */
+/** Todas las cuentas del cuadre a partir de lo escrito y de los movimientos. */
 function cuentasCaja(C) {
   const subs = {}, malos = {};
   let menor = 0;
@@ -106,7 +105,7 @@ function cuentasCaja(C) {
 }
 
 /**
- * Detalle útil de un movimiento: la observación del documento en Siigo. Si solo
+ * Detalle útil de un movimiento: el detalle que tiene en la pestaña. Si solo
  * dice la forma de pago (ej. "Caja Efectivo"), se deja en blanco, porque todos
  * los movimientos de la lista ya son de la caja.
  */
@@ -118,16 +117,15 @@ function detalleMov(m) {
   return d;
 }
 
-/* ---------------------------------------------------------------- Siigo */
+/* ------------------------------------- Movimientos (pestaña de la hoja) */
 
 let cargaCaja = 0;
 async function cargarSiigo(forzar) {
   const C = S.caja;
   if (!C) return;
-  if (C.edicion) { if (forzar) actualizarSiigoEdicion(); return; }
   if (C.tipo === 'Parcial' && !C.hora) { C.error = ''; refrescarCaja(); return; }
   if (!navigator.onLine) {
-    C.error = siigoDe(C) ? 'Sin señal: se muestran los últimos datos de Siigo.' : 'Sin señal: se necesita conexión para consultar Siigo.';
+    C.error = siigoDe(C) ? 'Sin señal: se muestran los últimos movimientos leídos.' : 'Sin señal: se necesita conexión para leer los movimientos.';
     refrescarCaja(); return;
   }
   const n = ++cargaCaja;
@@ -139,11 +137,11 @@ async function cargarSiigo(forzar) {
     if (n !== cargaCaja) return;
     r._clave = clave;
     C.siigo = r;
-    if (forzar) aviso('Siigo actualizado.');
+    if (forzar) aviso('Movimientos leídos de nuevo.');
   } catch (e) {
     if (n !== cargaCaja) return;
     if (e.codigo === 'NO_AUTORIZADO') S.sesionVencida = true;
-    C.error = e.codigo === 'RED' ? 'No se pudo conectar con Siigo. Revisa la señal e intenta de nuevo.' : e.message;
+    C.error = e.codigo === 'RED' ? 'No se pudo conectar. Revisa la señal e intenta de nuevo.' : e.message;
   } finally {
     if (n === cargaCaja) { C.cargando = false; guardarCaja(); refrescarCaja(); }
   }
@@ -206,10 +204,7 @@ function htmlBase(C, K) {
     </div>`;
   }
   let valor, nota;
-  if (C.edicion && !K.manual) {
-    valor = K.base !== null ? pesos(K.base) : '—';
-    nota = C.edicion.usarBaseNueva ? 'nueva · cierre del ' + fechaCortaISO((cierreAnterior(C) || {}).fecha) : 'la guardada con el cuadre';
-  } else if (K.manual) { valor = pesos(K.base); nota = 'Escrita a mano'; }
+  if (K.manual) { valor = pesos(K.base); nota = 'Escrita a mano'; }
   else if (sg && sg.base !== null && sg.base !== undefined) { valor = pesos(sg.base); nota = 'Cierre guardado del ' + fechaCortaISO(sg.baseFecha); }
   else if (sg) { valor = '—'; nota = 'No hay un cierre guardado antes de esta fecha: escríbela'; }
   else { valor = '…'; nota = C.cargando ? 'Consultando…' : 'Sin datos todavía'; }
@@ -342,192 +337,59 @@ function htmlResumenMenor(C, K) {
 }
 
 function htmlMovs(C, K) {
-  if (C.edicion) return htmlMovsEd(C, K);
   const sg = K.sg;
   const abierto = C.movsAbierto;
   const movs = sg ? sg.movimientos : [];
-  const correcciones = movs.filter((m) => m.nc && m.nc.tipo === 'correccion');
-  const devoluciones = movs.filter((m) => m.nc && m.nc.tipo !== 'correccion');
-  const sinCaja = (sg && sg.notasSinCaja) || [];
-  const plural = (n, a, b) => n + ' ' + (n === 1 ? a : b);
   const resumen = sg
-    ? `${movs.length} movimiento(s) · entradas ${pesos(sg.entradas)} · salidas ${pesos(sg.salidas)}`
-      + (correcciones.length ? ' · ' + plural(correcciones.length, 'corrección de factura', 'correcciones de factura') : '')
-      + (devoluciones.length ? ' · ' + plural(devoluciones.length, 'devolución en efectivo', 'devoluciones en efectivo') : '')
-      + (rpPendientes(sg).length ? ' · ' + plural(rpPendientes(sg).length, 'RP que Siigo no entregó', 'RP que Siigo no entregó') : '')
+    ? (movs.length ? `${movs.length} movimiento(s) · entradas ${pesos(sg.entradas)} · salidas ${pesos(sg.salidas)}` : 'Sin movimientos en la pestaña para este día')
       + (movs.some((m) => m.alerta) ? ` · ${movs.filter((m) => m.alerta).length} alerta(s)` : '')
-    : C.cargando ? 'Consultando Siigo…' : 'Sin datos de Siigo';
+    : C.cargando ? 'Leyendo la pestaña…' : 'Sin datos todavía';
   let cuerpo = '';
   if (abierto) {
-    if (!sg) cuerpo = `<p class="tenue">${C.cargando ? 'Consultando Siigo, puede tardar unos segundos…' : 'Todavía no hay datos de Siigo para esta fecha.'}</p>`;
-    else if (!movs.length && !sinCaja.length) cuerpo = htmlRevisar(sg) + htmlRpFaltantes(sg) + '<p class="tenue">Siigo no tiene movimientos de caja en este día' + (sg.hora ? ' hasta las ' + h(sg.hora) : '') + '.</p>';
-    else {
-      cuerpo = htmlRevisar(sg) + htmlRpFaltantes(sg) + (movs.length ? `<div class="tabla-caja"><table>
-        <thead><tr><th>Hora</th><th>Comprobante</th><th>Tercero</th><th>Detalle</th><th class="num">Entrada</th><th class="num">Salida</th><th>Alerta</th></tr></thead>
+    if (!sg) cuerpo = `<p class="tenue">${C.cargando ? 'Leyendo los movimientos de la pestaña "Movimientos de caja"…' : 'Todavía no se han leído los movimientos de esta fecha.'}</p>`;
+    else if (!movs.length) cuerpo = `<div class="tarjeta amarilla" style="padding:12px 14px;gap:4px"><b>La pestaña "Movimientos de caja" no tiene movimientos para el ${h(fechaCortaISO(C.fecha))}.</b>
+      <span class="pequeno">Agrégalos en la hoja (fecha del cuadre, entrada o salida) y toca "Volver a leer los movimientos". Si de verdad no hubo movimientos, puedes guardar el cuadre igual.</span></div>`;
+    else cuerpo = `<div class="tabla-caja"><table>
+        <thead><tr><th>Comprobante</th><th>Tercero</th><th>Detalle</th><th class="num">Entrada</th><th class="num">Salida</th><th>Alerta</th></tr></thead>
         <tbody>${filasMovs(movs)}</tbody>
-      </table></div>` : '') + htmlNotasSinCaja(sinCaja);
-    }
+      </table></div>`;
   }
   return `<section class="panel" id="caja-movs">
     <button type="button" class="plegable" data-accion="cajaMovs" aria-expanded="${abierto}" aria-controls="caja-movs-lista">
       <span class="flecha ${abierto ? 'abierta' : ''}">${IC.abajo(20)}</span>
-      <span class="grow"><span class="titulo-panel">Movimientos de caja en Siigo · ${h(fechaCortaISO(C.fecha))}${horaCaja(C) ? ' hasta las ' + h(horaCaja(C)) : ''}</span>
-      <span class="tenue pequeno">${resumen}</span></span>
+      <span class="grow"><span class="titulo-panel">Movimientos de caja · ${h(fechaCortaISO(C.fecha))}${horaCaja(C) ? ' hasta las ' + h(horaCaja(C)) : ''}</span>
+      <span class="tenue pequeno">${h(resumen)}</span></span>
       <span class="enlace-txt">${abierto ? 'Ocultar' : 'Mostrar'}</span>
     </button>
     ${abierto ? `<div id="caja-movs-lista">${cuerpo}</div>` : ''}
   </section>`;
 }
 
-/**
- * Filas de la tabla de movimientos. Una corrección de factura (factura
- * original + nota crédito + factura nueva) se muestra junta, en un bloque con
- * su efecto neto en la caja; una devolución en efectivo lleva su etiqueta.
- */
+/** Filas de la tabla de movimientos (como están en la pestaña). */
 function filasMovs(movs) {
-  const fila = (m, clase, sub) => `<tr class="${clase || ''}">
-    <td class="tenue">${h(m.hora || '')}</td>
-    <td><b>${h(m.comprobante)}</b>${sub ? `<br><span class="tenue pequeno">${sub}</span>` : ''}</td>
+  return movs.map((m) => `<tr>
+    <td><b>${h(m.comprobante)}</b></td>
     <td>${h(m.nombre || m.ident)}</td>
-    <td class="detalle-mov">${detalleNC(m)}</td>
-    <td class="num">${m.entrada ? pesos(m.entrada) : ''}</td><td class="num ${m.nc && m.nc.tipo !== 'correccion' ? 'sal-dev' : ''}">${m.salida ? pesos(m.salida) : ''}</td>
-    <td>${m.alerta ? `<span class="pastilla error">${h(m.alerta)}</span>` : ''}</td></tr>`;
-  // Grupos de corrección: la nota y sus dos facturas (si están en el día).
-  const grupoDe = {};
-  movs.filter((m) => m.nc && m.nc.tipo === 'correccion').forEach((n) => {
-    const g = { nota: n, original: movs.find((m) => m.origen === 'FV' && m.comprobante === n.nc.factura) || null,
-      nueva: movs.find((m) => m.origen === 'FV' && m.comprobante === n.nc.reemplazo) || null };
-    [g.nota, g.original, g.nueva].forEach((m) => { if (m) grupoDe[m.origen + m.comprobante] = g; });
-  });
-  const hechos = new Set();
-  return movs.map((m) => {
-    const g = grupoDe[m.origen + m.comprobante];
-    if (!g) return fila(m, m.nc ? 'fila-dev' : '');
-    if (hechos.has(g)) return '';
-    hechos.add(g);
-    const partes = [g.original, g.nota, g.nueva].filter(Boolean);
-    // Efecto de la corrección: la nota (resta) más la factura nueva (suma). La factura
-    // original es la venta que ya existía; si la nueva vale lo mismo, el efecto es $ 0.
-    const neto = [g.nota, g.nueva].filter(Boolean).reduce((a, x) => a + (x.entrada || 0) - (x.salida || 0), 0);
-    const netoTxt = Math.abs(neto) < 0.005 ? '$ 0' : conSigno(neto);
-    const otroDia = !g.original ? ` · la factura ${h(g.nota.nc.factura)} es${g.nota.nc.facturaFecha ? ' del ' + h(fechaCortaISO(g.nota.nc.facturaFecha)) : ' de otro día'}` : '';
-    return `<tr class="grp-cab"><td colspan="7"><span class="grp-t"><b>Corrección de factura</b>
-        <span>${h(g.nota.nombre || g.nota.ident)} · ${partes.length} documentos · se rehízo la factura${otroDia}</span>
-        <span class="grow"></span><span class="grp-neto ${Math.abs(neto) < 0.005 ? '' : 'dif'}">Efecto neto en caja: ${netoTxt}</span></span></td></tr>`
-      + (g.original ? fila(g.original, 'grp', 'factura original') : '')
-      + fila(g.nota, 'grp', 'nota crédito')
-      + (g.nueva ? fila(g.nueva, 'grp grp-fin', 'factura nueva') : '');
-  }).join('');
-}
-
-/** Detalle de un movimiento; las notas crédito y sus facturas llevan su relación. */
-function detalleNC(m) {
-  if (m.manual) {
-    const C = S.caja, ocupado = C && C.rpEnviando === m.comprobante;
-    return `<span class="pastilla ed">Registrado a mano</span> <span class="tenue">por ${h(m.manual.por || '—')} · Siigo no lo entrega por la API${m.manual.obs ? ' · ' + h(m.manual.obs) : ''}</span>
-      ${C && !C.edicion ? `<button type="button" class="enlace" data-accion="cajaRpAnular" data-n="${h(m.manual.rp)}" ${ocupado ? 'disabled' : ''}>${ocupado ? 'Anulando…' : 'Anular'}</button>` : ''}`;
-  }
-  if (m.nc) {
-    const x = m.nc;
-    if (x.tipo === 'correccion') return `↩ Reversa la ${h(x.factura)} · forma de pago ${h(m.formaPago || '')}`;
-    return `<span class="pastilla dev">Devolución en efectivo</span> <span class="tenue">de la ${h(x.factura || 'factura')}${x.facturaFecha ? ' (' + h(fechaCortaISO(x.facturaFecha)) + ')' : ''}</span>`;
-  }
-  if (m.reemplazaA) return `<span class="tenue">Reemplaza a la ${h(m.reemplazaA)}${detalleMov(m) ? ' · ' + h(detalleMov(m)) : ''}</span>`;
-  return `<span class="tenue">${h(detalleMov(m))}</span>`;
-}
-
-/** Notas crédito del día que no movieron efectivo (no cuentan en el cuadre). */
-function htmlNotasSinCaja(lista) {
-  if (!lista || !lista.length) return '';
-  const contado = lista.some((n) => n.facturaContado);
-  return `<div class="nc-info"><b>Notas crédito que no movieron efectivo (${lista.length}) · no cuentan en el cuadre</b>
-    ${contado ? '<span class="tenue pequeno">Si alguna se le devolvió al cliente en efectivo, Siigo lo registra con un recibo de pago (RP): búscalo en "Recibos de pago que Siigo no entregó".</span>' : ''}
-    ${lista.map((n) => `<span class="nc-info-f"><b>${h(n.comprobante)}</b><span>${h(n.nombre || n.ident)}</span>
-      <span class="tenue">Sobre la ${h(n.factura || 'factura')}${n.facturaContado ? ' (de contado)' : ''} · forma de pago ${h(n.formaPago)}</span>
-      <span class="grow"></span><span>${pesos(n.total)}</span></span>`).join('')}</div>`;
-}
-
-/** Puntos para revisar que calcula el servidor (RP faltantes, topes de páginas, alertas). */
-function htmlRevisar(sg) {
-  const r = (sg && sg.revisar) || [];
-  if (!r.length) return '';
-  return `<div class="nc-info rp-revisar"><b>Para revisar (${r.length})</b>
-    <ul>${r.map((t) => `<li>${h(t)}</li>`).join('')}</ul></div>`;
-}
-
-const rpPendientes = (sg) => ((sg && sg.rpFaltantes) || []).filter((f) => !f.registrado);
-
-/** RP que la API de Siigo no entregó: se registran a mano con su valor. */
-function htmlRpFaltantes(sg) {
-  if (!sg) return '';
-  const C = S.caja || {};
-  const F = C.rpForm || {};
-  const pend = rpPendientes(sg);
-  const campos = (k, conNumero) => {
-    const v = F[k] || {};
-    const ocupado = C.rpEnviando === (conNumero ? (v.numero || '').toUpperCase() || '_otro' : k);
-    return `<div class="nc-dev-acc">
-      ${conNumero ? `<label class="campo-pc nc-dev-rp"><span>Número del RP</span><input type="text" placeholder="RP-1-2190" maxlength="20" autocomplete="off" data-rp="${h(k)}" data-campo="numero" value="${h(v.numero || '')}"></label>` : ''}
-      <label class="campo-pc rp-valor"><span>Valor que salió en efectivo</span><input type="text" inputmode="numeric" placeholder="$ 0" autocomplete="off" data-rp="${h(k)}" data-campo="valor" value="${h(v.valor || '')}"></label>
-      <label class="campo-pc rp-ident"><span>Cédula o NIT (opcional)</span><input type="text" inputmode="numeric" maxlength="20" autocomplete="off" data-rp="${h(k)}" data-campo="ident" value="${h(v.ident || '')}"></label>
-      <button type="button" class="btn chico verde" data-accion="cajaRpRegistrar" data-n="${h(k)}" ${C.rpEnviando ? 'disabled' : ''}>${ocupado ? 'Registrando…' : 'Registrar salida'}</button>
-    </div>`;
-  };
-  const vecinos = (f) => `entre el ${h(f.anterior)} (${h(fechaCortaISO(f.anteriorFecha))}) y el ${h(f.siguiente)} (${h(fechaCortaISO(f.siguienteFecha))})`;
-  return `<div class="nc-info nc-posibles rp-falt"><b>Recibos de pago que Siigo no entregó${pend.length ? ' (' + pend.length + ')' : ''}</b>
-    <span class="tenue pequeno">La API de Siigo no entrega algunos recibos de pago, como las devoluciones de dinero a clientes. Si alguno salió de la caja en efectivo, escribe su valor para que reste. Si después Siigo lo entrega, se usa el de Siigo y no se resta dos veces.</span>
-    ${pend.map((f) => `<div class="nc-dev">
-      <div class="nc-dev-cab"><b>${h(f.numero)}</b><span class="tenue pequeno">Falta en la numeración, ${vecinos(f)}${f.seguro ? '' : ' · puede ser de otro día'}</span></div>
-      ${campos(f.numero, false)}</div>`).join('')}
-    ${C.rpOtro ? `<div class="nc-dev"><div class="nc-dev-cab"><b>Otro recibo de pago</b><span class="grow"></span><button type="button" class="enlace" data-accion="cajaRpOtro">Cerrar</button></div>${campos('_otro', true)}</div>`
-      : `<button type="button" class="enlace" data-accion="cajaRpOtro">+ Registrar otro recibo de pago</button>`}
-  </div>`;
-}
-
-/** Registra o anula un RP manual y vuelve a consultar Siigo. */
-async function rpManual(clave, anular) {
-  const C = S.caja;
-  if (!C || C.rpEnviando) return;
-  if (!navigator.onLine) { aviso('Sin señal: se necesita conexión para registrar el recibo de pago.', true); return; }
-  const v = (C.rpForm || {})[clave] || {};
-  const rp = anular ? clave : clave === '_otro' ? String(v.numero || '').trim().toUpperCase() : clave;
-  let valor = 0;
-  if (!anular) {
-    if (!/^[A-Z]{1,4}-\d+-\d+$/.test(rp)) { aviso('Escribe el número del recibo de pago (ejemplo: RP-1-2190).', true); return; }
-    valor = leerPesos(v.valor);
-    if (!(valor > 0)) { aviso('Escribe el valor que salió en efectivo con el ' + rp + '.', true); return; }
-  }
-  C.rpEnviando = anular ? rp : clave === '_otro' ? rp || '_otro' : clave; refrescarCaja();
-  try {
-    await api('registrarRpManual', { fecha: C.fecha, rp, valor, ident: v.ident || '', anular: !!anular });
-    aviso(anular ? 'Se anuló el registro del ' + rp + ': ya no resta de la caja.' : rp + ' registrado: ahora resta ' + pesos(valor) + ' de la caja.');
-    if (!anular && C.rpForm) { delete C.rpForm[clave]; if (clave === '_otro') C.rpOtro = false; }
-    C.rpEnviando = '';
-    if (C.edicion) await actualizarSiigoEdicion(); else await cargarSiigo(true);
-  } catch (e) {
-    if (e.codigo === 'NO_AUTORIZADO') S.sesionVencida = true;
-    aviso(e.codigo === 'RED' ? 'No se pudo registrar: sin conexión.' : e.message, true);
-  } finally {
-    C.rpEnviando = ''; refrescarCaja();
-  }
+    <td class="detalle-mov tenue">${h(detalleMov(m))}</td>
+    <td class="num">${m.entrada ? pesos(m.entrada) : ''}</td><td class="num">${m.salida ? pesos(m.salida) : ''}</td>
+    <td>${m.alerta ? `<span class="pastilla error">${h(m.alerta)}</span>` : ''}</td></tr>`).join('');
 }
 
 function htmlResultado(C, K) {
   const sg = K.sg;
   let estado;
   if (!K.hayConteo) estado = `<section class="res-estado vacio"><span class="t">Escribe el conteo</span><span class="pequeno">El resultado se calcula mientras escribes.</span></section>`;
-  else if (K.dif === null) estado = `<section class="res-estado vacio"><span class="t">${K.base === null && sg ? 'Falta la base de caja' : 'Esperando datos de Siigo'}</span><span class="cifra-res">${pesos(K.total)}</span><span class="pequeno">Efectivo contado</span></section>`;
-  else if (Math.abs(K.dif) < 0.005) estado = `<section class="res-estado cuadra"><span class="t">${IC.check(22)} Cuadra</span><span class="cifra-res">$ 0</span><span class="pequeno">El efectivo coincide con Siigo.</span></section>`;
-  else if (K.dif > 0) estado = `<section class="res-estado sobra"><span class="t">${IC.alerta(20)} Sobra efectivo</span><span class="cifra-res">${conSigno(K.dif)}</span><span class="pequeno">Hay más dinero del que Siigo dice que debería haber.</span></section>`;
-  else estado = `<section class="res-estado falta"><span class="t">${IC.alerta(20)} Falta efectivo</span><span class="cifra-res">${conSigno(K.dif)}</span><span class="pequeno">Hay menos dinero del que Siigo dice que debería haber.</span></section>`;
+  else if (K.dif === null) estado = `<section class="res-estado vacio"><span class="t">${K.base === null && sg ? 'Falta la base de caja' : 'Esperando los movimientos'}</span><span class="cifra-res">${pesos(K.total)}</span><span class="pequeno">Efectivo contado</span></section>`;
+  else if (Math.abs(K.dif) < 0.005) estado = `<section class="res-estado cuadra"><span class="t">${IC.check(22)} Cuadra</span><span class="cifra-res">$ 0</span><span class="pequeno">El efectivo coincide con los movimientos.</span></section>`;
+  else if (K.dif > 0) estado = `<section class="res-estado sobra"><span class="t">${IC.alerta(20)} Sobra efectivo</span><span class="cifra-res">${conSigno(K.dif)}</span><span class="pequeno">Hay más dinero del que dicen los movimientos.</span></section>`;
+  else estado = `<section class="res-estado falta"><span class="t">${IC.alerta(20)} Falta efectivo</span><span class="cifra-res">${conSigno(K.dif)}</span><span class="pequeno">Hay menos dinero del que dicen los movimientos.</span></section>`;
   const fila = (t, v, fuerte) => `<div class="fila-des ${fuerte ? 'fuerte' : ''}"><span>${t}</span><b>${v}</b></div>`;
   return `<div id="caja-resultado" class="conta-lado-res">
     ${estado}
     <section class="panel desglose">
       ${fila('Base de caja al abrir', K.base !== null ? pesos(K.base) : '—')}
-      ${fila('Entradas en Siigo', sg ? '+ ' + pesos(sg.entradas) : '—')}
-      ${fila('Salidas en Siigo', sg ? '− ' + pesos(sg.salidas) : '—')}
-      ${sg && sg.notasCredito ? `<div class="fila-des sub"><span>de ellas, notas crédito</span><b>${pesos(sg.notasCredito)}</b></div>` : ''}
+      ${fila('Entradas', sg ? '+ ' + pesos(sg.entradas) : '—')}
+      ${fila('Salidas', sg ? '− ' + pesos(sg.salidas) : '—')}
       ${fila('Debe haber', K.debe !== null ? pesos(K.debe) : '—', true)}
       ${fila('Caja menor', pesos(K.menor))}
       ${fila('Cajón + caja fuerte + monedas', pesos(K.resto))}
@@ -548,6 +410,7 @@ function htmlGuardar(C, K) {
     cuerpo = `<div class="tarjeta ${reemplazo ? 'alerta' : 'amarilla'}" style="gap:10px">
       <b>${reemplazo ? h(C.confirmar.mensaje) + ' ¿Reemplazarlo?' : `¿${h(etiqueta)}?`}</b>
       ${!reemplazo ? `<span class="pequeno">Contado ${pesos(K.total)} · ${K.dif === null ? '' : Math.abs(K.dif) < 0.005 ? 'cuadra' : (K.dif > 0 ? 'sobran ' : 'faltan ') + pesos(Math.abs(K.dif))}${C.tipo === 'Cierre' ? '. Su total será la base de caja del día siguiente.' : ''}</span>` : ''}
+      ${!reemplazo && sg && !sg.movimientos.length ? '<span class="pequeno"><b>Ojo:</b> la pestaña no tiene movimientos para este día.</span>' : ''}
       <div class="fila"><button type="button" class="btn chico verde" data-accion="cajaConfirmar" ${C.guardando ? 'disabled' : ''}>${C.guardando ? 'Guardando…' : reemplazo ? 'Sí, reemplazar' : 'Sí, guardar'}</button>
       <button type="button" class="btn chico sec" data-accion="cajaCancelar" ${C.guardando ? 'disabled' : ''}>Cancelar</button></div>
     </div>`;
@@ -555,12 +418,17 @@ function htmlGuardar(C, K) {
     cuerpo = `<button type="button" class="btn verde" data-accion="cajaGuardar" ${C.cargando || !navigator.onLine ? 'disabled' : ''}>${h(etiqueta)}</button>`;
   }
   return `<div id="caja-guardar" class="conta-guardar">
-    <button type="button" class="btn sec chico" style="width:100%" data-accion="cajaActualizar" ${C.cargando ? 'disabled' : ''}>
-      <span class="${C.cargando ? 'girando-ic' : ''}">${IC.sync(20)}</span> ${C.cargando ? 'Consultando Siigo…' : 'Actualizar desde Siigo'}</button>
-    <span class="pequeno tenue" style="text-align:center">${cuando ? `Siigo consultado a las ${h(cuando)} · se actualiza solo al entrar a Contabilidad` : 'Se actualiza solo al entrar a Contabilidad'}</span>
-    ${C.error ? `<div class="tarjeta alerta" style="padding:10px 12px"><b class="pequeno">${h(C.error)}</b></div>` : ''}
+    ${htmlReleer(C, cuando)}
     ${cuerpo}
   </div>`;
+}
+
+/** Botón para volver a leer la pestaña "Movimientos de caja" (y el error, si lo hay). */
+function htmlReleer(C, cuando) {
+  return `<button type="button" class="btn sec chico" style="width:100%" data-accion="cajaActualizar" ${C.cargando ? 'disabled' : ''}>
+      <span class="${C.cargando ? 'girando-ic' : ''}">${IC.sync(20)}</span> ${C.cargando ? 'Leyendo…' : 'Volver a leer los movimientos'}</button>
+    <span class="pequeno tenue" style="text-align:center">Movimientos de la pestaña "Movimientos de caja"${cuando ? ` · leídos a las ${h(cuando)}` : ''}</span>
+    ${C.error ? `<div class="tarjeta alerta" style="padding:10px 12px"><b class="pequeno">${h(C.error)}</b></div>` : ''}`;
 }
 
 VISTAS.caja = () => {
@@ -578,7 +446,7 @@ VISTAS.caja = () => {
         <div class="conta-col">
           <section class="panel fila-sup">
             ${C.edicion ? `<div class="campo-pc"><span class="lbl">Cuadre que se edita</span>
-              <b class="ed-cual">${h(nombreCuadre(C))}</b><span class="pastilla-ed">Edición ${C.edicion.n}</span></div>` : `
+              <b class="ed-cual">${h(nombreCuadre(C))}</b><span class="pastilla-ed">Corrigiendo el conteo</span></div>` : `
             <div class="campo-pc"><label for="cfecha">Fecha del cuadre</label>
               <input id="cfecha" type="date" max="${hoyISO()}" value="${h(C.fecha)}" data-campo-caja="fecha">
               ${C.fecha === hoyISO() ? '<span class="pastilla-hoy">Hoy</span>' : '<button type="button" class="btn-borde chico-hoy" data-accion="cajaHoy">Volver a hoy</button>'}</div>
@@ -628,8 +496,6 @@ VISTAS.caja = () => {
         <aside class="conta-lado">
           ${htmlResultado(C, K)}
           ${C.edicion ? htmlCambiosEd(C, K) : ''}
-          ${C.edicion ? `<div class="campo-pc"><label for="cmotivo">Motivo del cambio <span class="tenue" style="font-weight:400">(opcional)</span></label>
-            <textarea id="cmotivo" data-campo-caja="motivo" placeholder="Ej.: se contaron mal los billetes de $ 20.000">${h(C.edicion.motivo || '')}</textarea></div>` : ''}
           <div class="campo-pc"><label for="cobs">Observación (opcional)</label>
             <textarea id="cobs" data-campo-caja="obs" placeholder="Por ejemplo, quién contó o qué explica una diferencia">${h(C.obs)}</textarea></div>
           ${htmlGuardar(C, K)}
@@ -702,21 +568,7 @@ function nombreCuadre(x) {
   return (x.tipo === 'Parcial' ? 'Corte de las ' + x.hora : 'Cierre') + ' del ' + dia;
 }
 
-/** Base nueva posible: total del último cierre antes del día (puede haber cambiado si ese cierre se editó). */
-function baseNuevaEd(C) { const a = cierreAnterior(C); return a ? a.contado : null; }
-
-/** Siigo del cuadre que se edita: lo guardado con él, o lo que trajo "Actualizar movimientos de Siigo". */
-function siigoEdicion(C) {
-  const E = C.edicion, o = E.orig;
-  const nueva = E.usarBaseNueva ? baseNuevaEd(C) : null;
-  const base = nueva !== null ? nueva : o.base;
-  const baseFecha = nueva !== null ? (cierreAnterior(C) || {}).fecha : '';
-  if (E.usarSiigoNuevo && E.siigoNuevo) return Object.assign({}, E.siigoNuevo, { base, baseFecha });
-  return { movimientos: E.movs || [], entradas: o.entradas || 0, salidas: o.salidas || 0, neto: o.neto || 0,
-    base, baseFecha, hora: o.tipo === 'Parcial' ? o.hora : '', guardado: true };
-}
-
-/** Prepara el cuadre para editarlo con los datos guardados. Lo que se estaba contando queda aparte. */
+/** Prepara el cuadre para editar su conteo físico. Lo que se estaba contando queda aparte. */
 function cajaDesdeHist(x, borrador) {
   const C = nuevaCaja(x.fecha);
   C.tipo = x.tipo; C.hora = x.tipo === 'Parcial' ? x.hora : '';
@@ -730,9 +582,8 @@ function cajaDesdeHist(x, borrador) {
   C.obs = x.observacion || '';
   C.baseManual = x.baseManual ? x.base : '';
   C.tablaAbierta = true;
-  C.movsAbierto = true;
-  C.edicion = { orig: x, origConteo, n: (x.ediciones || 0) + 1, movs: null, movsEstado: 'cargando', siigoNuevo: null,
-    usarSiigoNuevo: false, usarBaseNueva: false, motivo: '', consultando: false, borrador: borrador || null };
+  C.movsAbierto = false;
+  C.edicion = { orig: x, origConteo, n: (x.ediciones || 0) + 1, borrador: borrador || null };
   return C;
 }
 
@@ -744,23 +595,7 @@ function antesDen(C, K, x) {
   return { cambia: !(ahora === antes), texto: o ? o.cant + ' · ' + pesos(o.val) : 'No estaba', antes, ahora };
 }
 
-/** Compara los movimientos guardados con los que trae Siigo ahora. */
-function compararMovs(viejos, nuevos) {
-  const clave = (m) => m.origen + ' ' + m.comprobante;
-  const antes = {};
-  (viejos || []).forEach((m) => { antes[clave(m)] = m; });
-  const vistos = {};
-  const filas = (nuevos || []).map((m) => {
-    const a = antes[clave(m)];
-    vistos[clave(m)] = true;
-    const estado = !a ? 'nuevo' : Math.abs(a.entrada - m.entrada) >= 0.005 || Math.abs(a.salida - m.salida) >= 0.005 ? 'cambio' : '';
-    return Object.assign({}, m, { estado, antes: a });
-  });
-  (viejos || []).forEach((m) => { if (!vistos[clave(m)]) filas.push(Object.assign({}, m, { estado: 'quitado' })); });
-  return filas;
-}
-
-/** Lista de cambios de esta edición (para mostrar y para saber si hay algo que guardar). */
+/** Lista de cambios del conteo (para mostrar y para saber si hay algo que guardar). */
 function cambiosEdicion(C, K) {
   const E = C.edicion, o = E.orig;
   const res = [];
@@ -768,19 +603,15 @@ function cambiosEdicion(C, K) {
     const a = antesDen(C, K, x);
     if (!a.cambia || isNaN(a.ahora)) return;
     const ahora = a.ahora ? (a.ahora / x.d) + ' · ' + pesos(a.ahora) : 'ya no hay';
-    res.push({ dato: (x.t === 'b' ? 'Billetes de ' : 'Monedas de ') + x.n, antes: o && E.origConteo[x.k] ? a.texto : 'no estaba', despues: ahora, cambio: conSigno(r2(a.ahora - a.antes)) });
+    res.push({ dato: (x.t === 'b' ? 'Billetes de ' : 'Monedas de ') + x.n, antes: E.origConteo[x.k] ? a.texto : 'no estaba', despues: ahora, cambio: conSigno(r2(a.ahora - a.antes)) });
   });
   [['cajon', 'Cajón'], ['cajaFuerte', 'Caja fuerte'], ['monedas', 'Monedas (reserva)']].forEach(([k, t]) => {
     const antes = Number(o[k] || 0), ahora = C[k] === '' || !isFinite(Number(C[k])) ? 0 : Number(C[k]);
     if (Math.abs(antes - ahora) >= 0.005) res.push({ dato: t, antes: pesos(antes), despues: pesos(ahora), cambio: conSigno(r2(ahora - antes)) });
   });
-  if (K.base !== null && Math.abs((o.base || 0) - K.base) >= 0.005) res.push({ dato: 'Base al abrir', antes: pesos(o.base), despues: pesos(K.base), cambio: conSigno(r2(K.base - (o.base || 0))) });
-  if (E.usarSiigoNuevo && E.siigoNuevo) {
-    compararMovs(E.movs, E.siigoNuevo.movimientos).filter((m) => m.estado).forEach((m) => {
-      const v = (x) => (x.entrada ? 'entrada ' + pesos(x.entrada) : 'salida ' + pesos(x.salida));
-      res.push({ dato: m.comprobante + (m.nombre ? ' · ' + m.nombre : ''), antes: m.estado === 'nuevo' ? '—' : v(m.antes || m),
-        despues: m.estado === 'quitado' ? 'ya no está' : v(m), cambio: m.estado === 'nuevo' ? 'nuevo en Siigo' : m.estado === 'quitado' ? 'ya no está' : 'cambió', siigo: true });
-    });
+  const manual = C.baseManual !== '' && isFinite(Number(C.baseManual));
+  if (manual !== !!o.baseManual || (manual && Math.abs(Number(C.baseManual) - (o.base || 0)) >= 0.005)) {
+    res.push({ dato: 'Base al abrir', antes: o.baseManual ? pesos(o.base) + ' (a mano)' : 'automática', despues: manual ? pesos(Number(C.baseManual)) + ' (a mano)' : 'automática', cambio: 'cambió' });
   }
   if ((o.observacion || '') !== (C.obs || '')) res.push({ dato: 'Observación', antes: o.observacion || '(vacía)', despues: C.obs || '(vacía)', cambio: 'cambió' });
   return res;
@@ -794,15 +625,11 @@ function htmlAvisoEdicion(C) {
   const E = C.edicion, o = E.orig;
   const ultima = o.ultimaEdicion ? 'última edición el ' + o.ultimaEdicion
     : 'guardado' + (o.guardadoEl ? ' el ' + ddmm(o.guardadoEl) + ' a las ' + hora(o.guardadoEl) : '') + (o.guardadoPor ? ' por ' + o.guardadoPor : '');
-  const bn = baseNuevaEd(C);
-  const baseCambio = !o.baseManual && C.baseManual === '' && bn !== null && Math.abs(bn - (o.base || 0)) >= 0.005;
   return `<div class="aviso-ed" id="caja-ultimo">
     <div class="fila-ed">${IC.lapiz ? IC.lapiz(20) : IC.alerta(20)}
-      <span class="grow"><b>Editando: ${h(nombreCuadre(o))} · esta será la Edición ${E.n}</b> · ${h(ultima)}.</span>
-      <button type="button" class="btn-borde chico-hoy" data-accion="cajaEdCancelar">Cancelar edición</button></div>
-    ${baseCambio ? `<div class="fila-ed pequeno">${E.usarBaseNueva
-      ? `Usando la base nueva: <b>${pesos(bn)}</b> (el cuadre se guardó con ${pesos(o.base)}). <button type="button" class="enlace" data-accion="cajaEdBase">Volver a la base guardada</button>`
-      : `La base cambió: el cierre del ${fechaCortaISO((cierreAnterior(C) || {}).fecha)} ahora es <b>${pesos(bn)}</b> y el cuadre se guardó con ${pesos(o.base)}. <button type="button" class="enlace" data-accion="cajaEdBase">Usar la nueva base</button>`}</div>` : ''}
+      <span class="grow"><b>Corrigiendo el conteo: ${h(nombreCuadre(o))}</b> · ${h(ultima)}.</span>
+      <button type="button" class="btn-borde chico-hoy" data-accion="cajaEdCancelar">Cancelar</button></div>
+    <div class="fila-ed pequeno">Solo se corrige el dinero contado. Los movimientos salen de la pestaña "Movimientos de caja": si falta o sobra alguno, corrígelo allá.</div>
   </div>`;
 }
 
@@ -811,171 +638,33 @@ function htmlCambiosEd(C, K) {
   const o = C.edicion.orig;
   const antes = textoResultado(o.diferencia), ahora = textoResultado(K.dif);
   return `<section class="panel cambios-ed" id="caja-cambios">
-    <h3>Cambios de esta edición <span class="tenue">(${lista.length})</span></h3>
-    ${lista.length ? `<ul>${lista.map((c) => `<li><b>${h(c.dato)}:</b> ${h(c.antes)} → <b>${h(c.despues)}</b> <span class="${c.siigo ? 'txt-azul' : 'tenue'}">(${h(c.cambio)})</span></li>`).join('')}</ul>`
-      : '<p class="tenue pequeno">Todavía no hay cambios. Corrige lo que haga falta en las tablas, en el resto de la caja o en los movimientos de Siigo.</p>'}
+    <h3>Cambios en el conteo <span class="tenue">(${lista.length})</span></h3>
+    ${lista.length ? `<ul>${lista.map((c) => `<li><b>${h(c.dato)}:</b> ${h(c.antes)} → <b>${h(c.despues)}</b> <span class="tenue">(${h(c.cambio)})</span></li>`).join('')}</ul>`
+      : '<p class="tenue pequeno">Todavía no hay cambios. Corrige lo que haga falta en las tablas o en el resto de la caja.</p>'}
     <div class="res-ed ${antes === ahora ? '' : 'cambia'}"><span class="tenue">Resultado</span>
       ${antes === ahora ? `<b>${h(ahora)}</b> <span class="tenue pequeno">sin cambio</span>` : `<s>${h(antes)}</s> → <b>${h(ahora)}</b>`}</div>
   </section>`;
 }
 
-function htmlMovsEd(C, K) {
-  const E = C.edicion;
-  const abierto = C.movsAbierto;
-  const nuevo = E.usarSiigoNuevo && E.siigoNuevo;
-  const filas = nuevo ? compararMovs(E.movs, E.siigoNuevo.movimientos) : (E.movs || []).map((m) => Object.assign({}, m, { estado: '' }));
-  const cambios = filas.filter((m) => m.estado).length;
-  const sg = K.sg;
-  const resumen = E.movsEstado === 'cargando' && !nuevo ? 'Cargando los movimientos guardados…'
-    : `${filas.filter((m) => m.estado !== 'quitado').length} movimiento(s) · entradas ${pesos(sg.entradas)} · salidas ${pesos(sg.salidas)}${nuevo ? ' · ' + (cambios ? cambios + ' cambio(s)' : 'sin cambios') : ''}`;
-  let cuerpo = '';
-  if (abierto) {
-    const aviso = nuevo
-      ? `<div class="aviso-siigo ${cambios ? '' : 'igual'}">${cambios ? `<b>Siigo trae ${cambios} cambio(s)</b> que no estaban cuando se guardó el cuadre. Si guardas, el cuadre usará los movimientos actualizados.` : '<b>Siigo no tiene cambios:</b> los movimientos son los mismos que se guardaron.'}
-          <button type="button" class="enlace" data-accion="cajaEdSiigoGuardado">Volver a los guardados</button></div>`
-      : E.movsEstado === 'sinGuardar' ? '<p class="tenue pequeno">Este cuadre no tiene sus movimientos guardados; se usan sus totales. Puedes traerlos con "Actualizar movimientos de Siigo".</p>' : '';
-    const est = (m) => (m.estado === 'nuevo' ? '<span class="pastilla ed">Nuevo</span>' : m.estado === 'cambio' ? '<span class="pastilla ed">Cambió</span>' : m.estado === 'quitado' ? '<span class="pastilla error">Ya no está</span>' : '');
-    cuerpo = aviso + (E.movsEstado === 'error' && !nuevo ? '<p class="error-txt">No se pudieron cargar los movimientos guardados.</p>'
-      : !filas.length ? (E.movsEstado === 'cargando' ? '<p class="tenue">Cargando…</p>' : '<p class="tenue">Sin movimientos de caja.</p>')
-      : `<div class="tabla-caja"><table>
-        <thead><tr>${nuevo ? '<th>Estado</th>' : ''}<th>Comprobante</th><th>Tercero</th><th>Detalle</th><th class="num">Entrada</th><th class="num">Salida</th><th>Alerta</th></tr></thead>
-        <tbody>${filas.map((m) => `<tr class="${m.estado === 'quitado' ? 'quitado' : m.estado ? 'nuevo-ed' : ''}">
-          ${nuevo ? `<td>${est(m)}</td>` : ''}<td><b>${h(m.comprobante)}</b></td><td>${h(m.nombre || m.ident)}</td><td class="tenue detalle-mov">${h(detalleMov(m))}</td>
-          <td class="num">${m.entrada ? pesos(m.entrada) : ''}</td><td class="num">${m.salida ? pesos(m.salida) : ''}</td>
-          <td>${m.alerta ? `<span class="pastilla error">${h(m.alerta)}</span>` : ''}</td></tr>`).join('')}</tbody>
-      </table></div>`) + (nuevo ? htmlRevisar(E.siigoNuevo) + htmlRpFaltantes(E.siigoNuevo) + htmlNotasSinCaja(E.siigoNuevo.notasSinCaja) : '');
-  }
-  return `<section class="panel" id="caja-movs">
-    <button type="button" class="plegable" data-accion="cajaMovs" aria-expanded="${abierto}" aria-controls="caja-movs-lista">
-      <span class="flecha ${abierto ? 'abierta' : ''}">${IC.abajo(20)}</span>
-      <span class="grow"><span class="titulo-panel">Movimientos de Siigo · ${nuevo ? 'actualizados ahora' : 'guardados con el cuadre'}</span>
-      <span class="tenue pequeno">${h(resumen)}</span></span>
-      <span class="enlace-txt">${abierto ? 'Ocultar' : 'Mostrar'}</span>
-    </button>
-    ${abierto ? `<div id="caja-movs-lista">${cuerpo}</div>` : ''}
-  </section>`;
-}
-
 function htmlGuardarEd(C, K) {
-  const E = C.edicion;
-  const etiqueta = 'Guardar Edición ' + E.n + ' del ' + (C.tipo === 'Cierre' ? 'cierre del ' + fechaCortaISO(C.fecha) : 'corte de las ' + C.hora);
+  const etiqueta = 'Guardar el conteo del ' + (C.tipo === 'Cierre' ? 'cierre del ' + fechaCortaISO(C.fecha) : 'corte de las ' + C.hora);
   const n = cambiosEdicion(C, K).length;
   let cuerpo;
   if (C.confirmar) {
     cuerpo = `<div class="tarjeta amarilla" style="gap:10px">
       <b>¿${h(etiqueta)}?</b>
-      <span class="pequeno">${n} cambio(s) · contado ${pesos(K.total)} · ${h(textoResultado(K.dif).toLowerCase())}. Lo guardado antes queda como evidencia.</span>
+      <span class="pequeno">${n} cambio(s) · contado ${pesos(K.total)} · ${h(textoResultado(K.dif).toLowerCase())}.</span>
       <div class="fila"><button type="button" class="btn chico verde" data-accion="cajaConfirmar" ${C.guardando ? 'disabled' : ''}>${C.guardando ? 'Guardando…' : 'Sí, guardar'}</button>
       <button type="button" class="btn chico sec" data-accion="cajaCancelar" ${C.guardando ? 'disabled' : ''}>Cancelar</button></div>
     </div>`;
   } else {
-    cuerpo = `<button type="button" class="btn verde" data-accion="cajaGuardar" ${E.consultando || !navigator.onLine ? 'disabled' : ''}>${h(etiqueta)}</button>`;
+    cuerpo = `<button type="button" class="btn verde" data-accion="cajaGuardar" ${C.cargando || !navigator.onLine ? 'disabled' : ''}>${h(etiqueta)}</button>`;
   }
+  const sg = K.sg;
   return `<div id="caja-guardar" class="conta-guardar">
-    <button type="button" class="btn sec chico" style="width:100%" data-accion="cajaActualizar" ${E.consultando ? 'disabled' : ''}>
-      <span class="${E.consultando ? 'girando-ic' : ''}">${IC.sync(20)}</span> ${E.consultando ? 'Consultando Siigo…' : 'Actualizar movimientos de Siigo'}</button>
-    <span class="pequeno tenue" style="text-align:center">${E.usarSiigoNuevo && E.siigoNuevo && E.siigoNuevo.consultado ? 'Siigo consultado a las ' + h(hora(E.siigoNuevo.consultado)) : 'Se usan los movimientos guardados con el cuadre'}</span>
-    ${C.error ? `<div class="tarjeta alerta" style="padding:10px 12px"><b class="pequeno">${h(C.error)}</b></div>` : ''}
+    ${htmlReleer(C, sg && sg.consultado ? hora(sg.consultado) : '')}
     ${cuerpo}
   </div>`;
-}
-
-async function cargarMovsEdicion() {
-  const C = S.caja;
-  if (!C || !C.edicion) return;
-  const E = C.edicion, o = E.orig;
-  const k = claveHist(o);
-  const cache = (S.cajaMovsHist || {})[k];
-  if (cache && cache.datos) { E.movs = cache.datos.movimientos; E.movsEstado = cache.datos.existe ? 'listo' : 'sinGuardar'; refrescarCaja(); return; }
-  try {
-    const r = await api('movimientosCuadre', { fecha: o.fecha, hora: o.hora, tipo: o.tipo });
-    if (S.caja !== C) return;
-    E.movs = r.movimientos; E.movsEstado = r.existe ? 'listo' : 'sinGuardar';
-  } catch (e) {
-    if (S.caja !== C) return;
-    E.movsEstado = 'error';
-  }
-  guardarCaja(); refrescarCaja();
-}
-
-async function actualizarSiigoEdicion() {
-  const C = S.caja, E = C.edicion;
-  if (E.consultando) return;
-  if (!navigator.onLine) { aviso('Sin señal: se necesita conexión para consultar Siigo.', true); return; }
-  E.consultando = true; C.error = ''; refrescarCaja();
-  try {
-    const r = await api('cuadreCaja', { fecha: C.fecha, hora: horaCaja(C), forzar: true });
-    if (S.caja !== C) return;
-    E.siigoNuevo = r; E.usarSiigoNuevo = true; C.movsAbierto = true;
-    const n = compararMovs(E.movs, r.movimientos).filter((m) => m.estado).length;
-    aviso(n ? 'Siigo trae ' + n + ' cambio(s) en los movimientos.' : 'Siigo no tiene cambios en los movimientos.');
-  } catch (e) {
-    if (e.codigo === 'NO_AUTORIZADO') S.sesionVencida = true;
-    C.error = e.codigo === 'RED' ? 'No se pudo conectar con Siigo. Revisa la señal e intenta de nuevo.' : e.message;
-  } finally {
-    E.consultando = false; C.confirmar = null; guardarCaja(); refrescarCaja();
-  }
-}
-
-/* --------------------------------------------- Evidencia de las ediciones */
-
-function htmlCambiosHist(x) {
-  if (!x.ediciones) return '';
-  const e = (S.cajaCambiosHist || {})[claveHist(x)] || {};
-  const d = e.datos;
-  let cuerpo;
-  if (e.error) cuerpo = `<p class="error-txt">${h(e.error)}</p>`;
-  else if (!d) cuerpo = '<p class="tenue">Cargando los cambios…</p>';
-  else {
-    const fila = (c) => {
-      const color = /^\+|nuevo|corregido/.test(c.cambio) ? 'txt-verde' : /^−|ya no|Faltan/.test(c.cambio) ? 'txt-terracota' : 'tenue';
-      return `<tr><td>${h(c.dato)}</td><td class="num tenue">${h(c.antes)}</td><td class="num"><b>${h(c.despues)}</b></td><td class="num ${color}"><b>${h(c.cambio)}</b></td></tr>`;
-    };
-    const eds = d.ediciones.map((ed) => `<div class="ed-paso">
-        <span class="ed-num">${ed.n}</span>
-        <div class="ed-cuerpo">
-          <div class="ed-meta"><b>Edición ${ed.n}</b>
-            <span><span class="tenue">Cuándo</span> <b>${ed.cuando ? h(fechaCorta(ed.cuando) + ' · ' + hora(ed.cuando)) : '—'}</b></span>
-            <span><span class="tenue">Quién</span> <b>${h(ed.quien || '—')}</b></span>
-            <span><span class="tenue">Motivo</span> ${ed.motivo ? `<b>${h(ed.motivo)}</b>` : '<span class="tenue">Sin motivo escrito</span>'}</span></div>
-          <div class="h-tabla"><table><thead><tr><th>Dato</th><th class="num">Antes</th><th class="num">Después</th><th class="num">Cambio</th></tr></thead>
-            <tbody>${ed.cambios.map(fila).join('')}</tbody></table></div>
-        </div></div>`).join('');
-    const o = d.original;
-    const orig = o ? `<div class="ed-paso original"><span class="ed-num"></span>
-        <div class="ed-cuerpo"><div class="ed-meta"><b>Original</b>
-          <span><span class="tenue">Guardado</span> <b>${o.guardadoEl ? h(fechaCorta(o.guardadoEl) + ' · ' + hora(o.guardadoEl)) : '—'}</b></span>
-          <span><span class="tenue">Quién</span> <b>${h(o.guardadoPor || '—')}</b></span>
-          <span><span class="tenue">Efectivo contado</span> <b>${pesos(o.contado)}</b> · <b>${h(textoResultado(o.diferencia))}</b></span></div>
-          ${o.conteo ? `<details><summary>Ver el conteo original completo</summary>
-            <p class="pequeno">Caja menor ${pesos(o.cajaMenor)} · Cajón ${pesos(o.cajon)} · Caja fuerte ${pesos(o.cajaFuerte)} · Monedas ${pesos(o.monedas)} · Base ${pesos(o.base)} · Entradas Siigo ${pesos(o.entradas)} · Salidas Siigo ${pesos(o.salidas)}</p>
-            <p class="pequeno">${leerConteoTexto(o.conteo).billetes.concat(leerConteoTexto(o.conteo).monedas).map((y) => `${y.k === '1000b' ? '$ 1.000 billete' : pesos(y.den)} × ${y.cant} = ${pesos(y.val)}`).join(' · ')}</p></details>` : ''}
-        </div></div>` : '';
-    cuerpo = eds + orig;
-  }
-  return `<section class="h-bloque cambios-hist" id="h-cambios">
-    <h3>5 · Cambios hechos a este cuadre <span class="pastilla-ed">${x.ediciones} ${x.ediciones === 1 ? 'edición' : 'ediciones'}</span></h3>
-    ${cuerpo}
-  </section>`;
-}
-
-async function cargarCambiosHist(x, forzar) {
-  if (!x.ediciones) return;
-  S.cajaCambiosHist = S.cajaCambiosHist || {};
-  const k = claveHist(x);
-  const e = S.cajaCambiosHist[k];
-  if (e && (e.datos || e.cargando) && !forzar) return;
-  S.cajaCambiosHist[k] = { cargando: true };
-  try {
-    const r = await api('cambiosCuadre', { fecha: x.fecha, hora: x.hora, tipo: x.tipo });
-    S.cajaCambiosHist[k] = { datos: r };
-  } catch (err) {
-    S.cajaCambiosHist[k] = { error: err.codigo === 'RED' ? 'Sin conexión: no se pudieron traer los cambios.' : err.message };
-  }
-  if (vista() !== 'cajaHist') return;
-  const viejo = document.getElementById('h-cambios');
-  const y = (S.cajaHist || []).find((z) => claveHist(z) === S.cajaHistAbierta);
-  if (viejo && y && claveHist(y) === k) { const t = document.createElement('template'); t.innerHTML = htmlCambiosHist(y).trim(); viejo.replaceWith(t.content.firstElementChild); }
 }
 
 /* --------------------------------------------------- Historial de cuadres */
@@ -1006,7 +695,7 @@ function htmlDetalleHist(x, lista) {
       <span><span class="tenue">Observación</span> <b>${h(x.observacion || '—')}</b></span>
     </section>`;
   if (x.neto === null) {
-    return `<div class="h-detalle"><p style="font-size:17px">Base inicial escrita a mano: <b>${pesos(x.contado)}</b>. No tiene conteo detallado ni datos de Siigo.</p>${quien}</div>`;
+    return `<div class="h-detalle"><p style="font-size:17px">Base inicial escrita a mano: <b>${pesos(x.contado)}</b>. No tiene conteo detallado ni movimientos.</p>${quien}</div>`;
   }
   const baseDe = lista.find((y) => y.tipo === 'Cierre' && y.fecha < x.fecha);
   const debe = r2((x.base || 0) + (x.neto || 0));
@@ -1024,9 +713,9 @@ function htmlDetalleHist(x, lista) {
       <div class="h-cuenta">
         <div class="h-caja"><span>Base al abrir</span><b>${pesos(x.base)}</b>${baseDe ? `<span class="pequeno">Cierre del ${fechaCortaISO(baseDe.fecha)}</span>` : x.baseManual ? '<span class="pequeno">Escrita a mano</span>' : ''}</div>
         <span class="h-op mas" aria-hidden="true">+</span>
-        <div class="h-caja"><span>Entradas Siigo</span><b class="txt-verde">${pesos(x.entradas)}</b></div>
+        <div class="h-caja"><span>Entradas</span><b class="txt-verde">${pesos(x.entradas)}</b></div>
         <span class="h-op menos" aria-hidden="true">−</span>
-        <div class="h-caja"><span>Salidas Siigo</span><b class="txt-terracota">${pesos(x.salidas)}</b></div>
+        <div class="h-caja"><span>Salidas</span><b class="txt-terracota">${pesos(x.salidas)}</b></div>
         <span class="h-op" aria-hidden="true">=</span>
         <div class="h-caja fuerte"><span>Debe haber</span><b>${pesos(debe)}</b></div>
         <div class="h-caja res ${cuadra ? 'cuadra' : dif > 0 ? 'sobra' : 'falta'}"><span>Se contaron</span><b>${pesos(total)}</b>
@@ -1059,7 +748,6 @@ function htmlDetalleHist(x, lista) {
       </section>
     </div>
     ${htmlMovsHist(x)}
-    ${htmlCambiosHist(x)}
     ${quien}
   </div>`;
 }
@@ -1072,7 +760,7 @@ function htmlMovsHist(x) {
   const d = e.datos;
   let resumen = 'Cargando…';
   if (e.error) resumen = 'No se pudieron cargar';
-  else if (d && !d.existe) resumen = 'Sin movimientos guardados';
+  else if (d && !d.movimientos.length) resumen = 'Sin movimientos en la pestaña';
   else if (d) {
     const ent = d.movimientos.reduce((a, m) => a + m.entrada, 0), sal = d.movimientos.reduce((a, m) => a + m.salida, 0);
     const al = d.movimientos.filter((m) => m.alerta).length;
@@ -1082,10 +770,8 @@ function htmlMovsHist(x) {
   if (abierto) {
     if (e.error) cuerpo = `<div class="tarjeta alerta" style="padding:10px 12px"><b class="pequeno">${h(e.error)}</b>
       <button type="button" class="enlace" data-accion="histMovsReintentar" data-k="${h(claveHist(x))}">Intentar de nuevo</button></div>`;
-    else if (!d) cuerpo = '<p class="tenue">Cargando los movimientos guardados…</p>';
-    else if (!d.existe) cuerpo = `<div class="tarjeta amarilla" style="padding:12px 14px;gap:4px"><b>Este cuadre no tiene sus movimientos guardados.</b>
-      <span class="pequeno">Se guardó antes de que la app guardara los movimientos. Para traerlos, en la hoja usa <b>Siigo › Recuperar movimientos de cuadres ya guardados</b>.</span></div>`;
-    else if (!d.movimientos.length) cuerpo = '<p class="tenue">Siigo no tenía movimientos de caja para este cuadre.</p>';
+    else if (!d) cuerpo = '<p class="tenue">Cargando los movimientos…</p>';
+    else if (!d.movimientos.length) cuerpo = '<p class="tenue">La pestaña "Movimientos de caja" no tiene movimientos para este día.</p>';
     else cuerpo = `<div class="h-tabla movs"><table>
         <thead><tr><th>Comprobante</th><th>Tercero</th><th>Detalle</th><th class="num">Entrada</th><th class="num">Salida</th><th>Alerta</th></tr></thead>
         <tbody>${d.movimientos.map((m) => `<tr>
@@ -1093,12 +779,12 @@ function htmlMovsHist(x) {
           <td class="num">${m.entrada ? pesos(m.entrada) : ''}</td><td class="num">${m.salida ? pesos(m.salida) : ''}</td>
           <td>${m.alerta ? `<span class="pastilla error">${h(m.alerta)}</span>` : ''}</td></tr>`).join('')}</tbody>
       </table></div>
-      <span class="pequeno tenue">Así estaban en Siigo cuando se guardó el cuadre${d.guardadoEl ? ' (' + h(fechaCorta(d.guardadoEl) + ' · ' + hora(d.guardadoEl)) + ')' : ''}.</span>`;
+      <span class="pequeno tenue">Tomados de la pestaña "Movimientos de caja" tal como está hoy.</span>`;
   }
   return `<section class="h-bloque" id="h-movs">
     <button type="button" class="plegable" data-accion="histMovs" aria-expanded="${abierto}">
       <span class="flecha ${abierto ? 'abierta' : ''}">${IC.abajo(20)}</span>
-      <span class="grow"><span class="titulo-panel" style="font-size:19px">4 · Movimientos de Siigo</span><span class="tenue pequeno">${h(resumen)}</span></span>
+      <span class="grow"><span class="titulo-panel" style="font-size:19px">4 · Movimientos de caja</span><span class="tenue pequeno">${h(resumen)}</span></span>
       <span class="enlace-txt">${abierto ? 'Ocultar' : 'Mostrar'}</span>
     </button>
     ${cuerpo}
@@ -1154,11 +840,11 @@ VISTAS.cajaHist = () => {
         <span class="h-fecha"><b>${h(fechaLarga(x.fecha))}</b><span>${h(tipo)}</span></span>
         <span class="h-contado"><span>Efectivo contado</span><b>${pesos(x.contado)}</b></span>
         ${estado(x)}
-        ${x.ediciones ? `<span class="h-editado">Editado ${x.ediciones} ${x.ediciones === 1 ? 'vez' : 'veces'}</span>` : ''}
+        ${x.ediciones ? `<span class="h-editado" title="${h(x.ultimaEdicion ? 'Última: ' + x.ultimaEdicion : '')}">Conteo corregido${x.ediciones > 1 ? ' ' + x.ediciones + ' veces' : ''}</span>` : ''}
         <span class="grow"></span>
         <span class="h-ver">${abierta ? 'Ocultar detalle' : 'Ver detalle'} <span class="${abierta ? 'gira' : ''}" style="display:inline-flex">${IC.abajo(20)}</span></span>
       </button>
-      ${x.neto !== null ? `<button type="button" class="h-editar" data-accion="histEditar" data-k="${h(k)}" aria-label="Editar ${h(nombreCuadre(x))}">${IC.lapiz ? IC.lapiz(18) : ''}Editar</button>` : ''}
+      ${x.neto !== null ? `<button type="button" class="h-editar" data-accion="histEditar" data-k="${h(k)}" aria-label="Corregir el conteo de ${h(nombreCuadre(x))}">${IC.lapiz ? IC.lapiz(18) : ''}Corregir conteo</button>` : ''}
       </div>
       ${abierta ? htmlDetalleHist(x, lista) : ''}
     </article>`;
@@ -1302,12 +988,6 @@ function refrescarHist() { if (vista() === 'cajaHist') render(); }
 /* -------------------------------------------------------------- Acciones */
 
 Object.assign(ACCIONES, {
-  cajaRpRegistrar(d) { rpManual(d.n, false); },
-  cajaRpAnular(d) {
-    if (!confirm('¿Anular el registro manual del ' + d.n + '? Dejará de restar de la caja.')) return;
-    rpManual(d.n, true);
-  },
-  cajaRpOtro() { if (S.caja) { S.caja.rpOtro = !S.caja.rpOtro; refrescarCaja(); } },
   irInicio() { irRaiz(['inicio']); },
   irPanel() { irRaiz(['inicio', 'admin']); },
 
@@ -1376,7 +1056,7 @@ Object.assign(ACCIONES, {
     } else S.caja = cajaDesdeHist(x, actual);
     guardarCaja();
     ir('caja');
-    cargarMovsEdicion();
+    cargarSiigo(false);
   },
   cajaEdCancelar() {
     const C = S.caja;
@@ -1391,11 +1071,9 @@ Object.assign(ACCIONES, {
     if (!C || !C.edicion || !confirm('¿Volver a los datos guardados y deshacer los cambios?')) return;
     const E = C.edicion;
     const nueva = cajaDesdeHist(E.orig, E.borrador);
-    nueva.edicion.movs = E.movs; nueva.edicion.movsEstado = E.movsEstado;
+    nueva.siigo = C.siigo; nueva.movsAbierto = C.movsAbierto;
     S.caja = nueva; guardarCaja(); render();
   },
-  cajaEdBase() { const E = S.caja.edicion; E.usarBaseNueva = !E.usarBaseNueva; S.caja.confirmar = null; guardarCaja(); refrescarCaja(); },
-  cajaEdSiigoGuardado() { const E = S.caja.edicion; E.usarSiigoNuevo = false; S.caja.confirmar = null; guardarCaja(); refrescarCaja(); },
 
   cajaGuardar() {
     const C = S.caja, K = cuentasCaja(C);
@@ -1415,7 +1093,7 @@ Object.assign(ACCIONES, {
     else if (Object.keys(K.malos).length || K.restoMalo.length) falta = 'Corrige las casillas marcadas en rojo.';
     else if (C.tipo === 'Parcial' && !C.hora) falta = 'Elige la hora de corte.';
     else if (K.base === null) falta = 'Falta la base de caja al abrir: usa "Cambiar" para escribirla.';
-    else if (!K.sg) falta = 'Espera a que lleguen los datos de Siigo.';
+    else if (!K.sg) falta = 'Espera a que se lean los movimientos.';
     if (falta) { aviso(falta, true); return; }
     C.confirmar = { tipo: 'guardar' };
     refrescarCaja();
@@ -1497,7 +1175,7 @@ Object.assign(ACCIONES, {
     S.cajaHistAbierta = S.cajaHistAbierta === d.k ? '' : d.k;
     render();
     const x = (S.cajaHist || []).find((y) => claveHist(y) === S.cajaHistAbierta);
-    if (x) { cargarMovsHist(x); cargarCambiosHist(x); }
+    if (x) cargarMovsHist(x);
   },
   histMovs() { S.cajaHistMovsAbierto = S.cajaHistMovsAbierto === false; refrescarMovsHist(); },
   histMovsReintentar(d) { const x = (S.cajaHist || []).find((y) => claveHist(y) === d.k); if (x) cargarMovsHist(x, true); },
@@ -1509,22 +1187,20 @@ async function guardarEdicion(C, conteo) {
     const r = await api('guardarCuadreCaja', {
       editar: true, fecha: o.fecha, hora: o.tipo === 'Parcial' ? o.hora : '', tipo: o.tipo, conteo,
       cajon: C.cajon, cajaFuerte: C.cajaFuerte, monedas: C.monedas,
-      baseManual: C.baseManual === '' ? null : C.baseManual, base: E.usarBaseNueva ? 'nueva' : 'guardada',
-      siigo: E.usarSiigoNuevo && E.siigoNuevo ? 'actualizar' : 'guardado', observacion: C.obs, motivo: E.motivo || '',
+      baseManual: C.baseManual === '' ? null : C.baseManual, observacion: C.obs,
     });
     S.cajaHist = r.historial;
     Almacen.guardar('cajaHist', S.cajaHist).catch(() => {});
     S.caja = E.borrador || nuevaCaja();
     guardarCaja();
-    aviso('Edición ' + r.edicion + ' guardada (' + r.cambios + ' cambio(s)). ' + textoResultado(r.diferencia) + '.');
+    aviso('Conteo corregido. ' + textoResultado(r.diferencia) + '.');
     const k = claveHist(o);
     if (S.cajaMovsHist) delete S.cajaMovsHist[k];
-    if (S.cajaCambiosHist) delete S.cajaCambiosHist[k];
     S.cajaHistFiltro = 'todos';
     S.cajaHistAbierta = k;
     irRaiz(['inicio', 'cajaHist']);
     const x = (S.cajaHist || []).find((y) => claveHist(y) === k);
-    if (x) { cargarMovsHist(x, true); cargarCambiosHist(x, true); }
+    if (x) cargarMovsHist(x, true);
   } catch (e) {
     C.guardando = false; C.confirmar = null;
     if (e.codigo === 'NO_AUTORIZADO') S.sesionVencida = true;
@@ -1548,12 +1224,6 @@ function cambiarCantidadGrande(paso) {
 /* --------------------------------------------------------- Casillas */
 
 appEl.addEventListener('input', (e) => {
-  if (e.target.dataset && e.target.dataset.rp && S.caja) {
-    const F = S.caja.rpForm = S.caja.rpForm || {};
-    const x = F[e.target.dataset.rp] = F[e.target.dataset.rp] || {};
-    x[e.target.dataset.campo] = e.target.dataset.campo === 'numero' ? e.target.value.toUpperCase() : e.target.value;
-    return;
-  }
   const el = e.target;
   if (S.caja && vista() === 'conteoGrande' && el.dataset.grande !== undefined) {
     // En pantalla grande se usa una sola forma por denominación: cantidad o valor.
@@ -1590,9 +1260,6 @@ appEl.addEventListener('input', (e) => {
     C.obs = el.value; guardarCaja();
     if (C.edicion) refrescarCaja();
     return;
-  } else if (el.dataset.campoCaja === 'motivo') {
-    if (C.edicion) C.edicion.motivo = el.value;
-    guardarCaja(); return;
   } else if (['cajon', 'cajaFuerte', 'monedas', 'baseManual'].indexOf(el.dataset.campoCaja) >= 0) {
     C[el.dataset.campoCaja] = leerPesos(el.value);
     // Formato de moneda mientras se escribe ("$ 26.500.000"), si se escribe al final.
