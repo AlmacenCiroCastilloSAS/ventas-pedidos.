@@ -972,3 +972,10 @@ tr.detalle-fila td { background: var(--fondo-2); }
 .rp-valor { min-width: 170px; max-width: 220px; }
 .rp-ident { min-width: 170px; max-width: 200px; }
 .rp-falt .btn { min-height: 48px; }
+/* 1.10.2 · botón esperando la actualización de "Movimientos de caja" */
+.btn.boton-esperando, .btn.boton-esperando:disabled {
+  opacity: 1; cursor: progress; color: #0B4F8A; background: #E8F1FB; border-color: #6FA3D6;
+  animation: latido-espera 1.6s ease-in-out infinite;
+}
+@keyframes latido-espera { 50% { background: #D3E5F8; } }
+@media (prefers-reduced-motion: reduce) { .btn.boton-esperando { animation: none; } }

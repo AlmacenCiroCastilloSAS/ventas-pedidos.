@@ -123,6 +123,7 @@ let cargaCaja = 0;
 async function cargarSiigo(forzar) {
   const C = S.caja;
   if (!C) return;
+  if (esperaCaja()) { revisarEspera(); if (forzar) return; } // no se pide otra vez mientras se espera
   if (C.tipo === 'Parcial' && !C.hora) { C.error = ''; refrescarCaja(); return; }
   if (!navigator.onLine) {
     C.error = siigoDe(C) ? 'Sin señal: se muestran los últimos movimientos leídos.' : 'Sin señal: se necesita conexión para leer los movimientos.';
@@ -139,9 +140,14 @@ async function cargarSiigo(forzar) {
     C.siigo = r;
     if (forzar) {
       const w = r.webhook || {};
-      aviso('Movimientos leídos de nuevo.' + (w.enviado ? ' Se pidió actualizar "Movimientos de caja" para esta fecha.'
-        : w.motivo === 'reciente' ? ' El aviso ya se mandó hace menos de un minuto.'
-        : w.motivo && w.motivo !== 'sin configurar' ? ' No se pudo mandar el aviso (' + w.motivo + ').' : ''), !!(w.motivo && !w.enviado && w.motivo !== 'sin configurar' && w.motivo !== 'reciente'));
+      if (w.enviado) {
+        S.cajaErrorAct = null;
+        iniciarEspera(r.dia || C.fecha, w.base);
+        aviso('Se pidió actualizar los movimientos del ' + fechaCortaISO(r.dia || C.fecha) + '. El botón queda cargando hasta que estén listos.');
+      } else {
+        aviso('Movimientos leídos de nuevo.' + (w.motivo === 'reciente' ? ' El aviso ya se mandó hace menos de un minuto.'
+          : w.motivo && w.motivo !== 'sin configurar' ? ' No se pudo mandar el aviso (' + w.motivo + ').' : ''), !!(w.motivo && w.motivo !== 'sin configurar' && w.motivo !== 'reciente'));
+      }
     }
   } catch (e) {
     if (n !== cargaCaja) return;
@@ -150,6 +156,81 @@ async function cargarSiigo(forzar) {
   } finally {
     if (n === cargaCaja) { C.cargando = false; guardarCaja(); refrescarCaja(); }
   }
+}
+
+/* ------------------ Espera de la actualización ("Estado actualización") */
+// Al pulsar "Volver a leer los movimientos" se manda la señal y el botón queda
+// cargando hasta que la ÚLTIMA fila de esa fecha en la pestaña "Estado
+// actualización" diga "Listo" o "Error: …". La fila que ya estaba antes del
+// pedido (base) y las que ya terminaron (vistas) nunca cuentan como respuesta.
+const ESPERA_MS = 4000;
+const leerLS = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } };
+const escribirLS = (k, v) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* sin almacenamiento */ } };
+let esperaTimer = null, esperaRevisando = false;
+
+function esperaCaja() {
+  if (S.cajaEspera === undefined) S.cajaEspera = leerLS('vp_caja_espera', null);
+  return S.cajaEspera;
+}
+const filasVistas = () => leerLS('vp_estado_vistas', []);
+function marcarVista(clave) {
+  if (!clave) return;
+  const v = filasVistas();
+  if (v.indexOf(clave) < 0) { v.push(clave); escribirLS('vp_estado_vistas', v.slice(-200)); }
+}
+
+function iniciarEspera(fecha, base) {
+  marcarVista(base);
+  S.cajaEspera = { fecha, base: base || '', desde: Date.now(), estado: '', detalle: '' };
+  escribirLS('vp_caja_espera', S.cajaEspera);
+  refrescarCaja();
+  clearTimeout(esperaTimer);
+  esperaTimer = setTimeout(revisarEspera, ESPERA_MS);
+}
+
+async function revisarEspera() {
+  const E = esperaCaja();
+  if (!E || esperaRevisando) return;
+  clearTimeout(esperaTimer); esperaTimer = null;
+  if (!navigator.onLine) { esperaTimer = setTimeout(revisarEspera, ESPERA_MS); return; }
+  esperaRevisando = true;
+  try {
+    const r = await api('estadoMovimientos', { fecha: E.fecha });
+    if (S.cajaEspera !== E) return;
+    const u = r.ultima;
+    const nueva = !!u && u.clave !== E.base && filasVistas().indexOf(u.clave) < 0;
+    if (nueva && (u.tipo === 'listo' || u.tipo === 'error')) { terminarEspera(E, u); return; }
+    E.estado = nueva ? u.estado || 'En proceso' : '';
+    E.detalle = nueva ? u.detalle : '';
+    escribirLS('vp_caja_espera', E);
+  } catch (e) {
+    if (e.codigo === 'NO_AUTORIZADO') { S.sesionVencida = true; return; } // se retoma al volver a entrar
+  } finally {
+    esperaRevisando = false;
+    if (S.cajaEspera === E && !esperaTimer) { refrescarCaja(); esperaTimer = setTimeout(revisarEspera, ESPERA_MS); }
+  }
+}
+
+function terminarEspera(E, u) {
+  marcarVista(u.clave);
+  S.cajaEspera = null; escribirLS('vp_caja_espera', null);
+  clearTimeout(esperaTimer); esperaTimer = null;
+  const dia = fechaCortaISO(E.fecha);
+  if (u.tipo === 'listo') {
+    S.cajaErrorAct = null;
+    aviso('Movimientos del ' + dia + ' cargados y revisados.');
+    if (S.caja && S.caja.fecha === E.fecha) cargarSiigo(false);
+  } else {
+    S.cajaErrorAct = { fecha: E.fecha, texto: u.estado + (u.detalle ? ' · ' + u.detalle : '') };
+    aviso('No se pudieron cargar los movimientos del ' + dia + ': ' + u.estado.replace(/^Error\s*:?\s*/i, ''), true);
+  }
+  refrescarCaja();
+}
+
+function dejarDeEsperar() {
+  S.cajaEspera = null; escribirLS('vp_caja_espera', null);
+  clearTimeout(esperaTimer); esperaTimer = null;
+  refrescarCaja();
 }
 
 async function cargarHistorialCaja() {
@@ -430,7 +511,17 @@ function htmlGuardar(C, K) {
 
 /** Botón para volver a leer la pestaña "Movimientos de caja" (y el error, si lo hay). */
 function htmlReleer(C, cuando) {
-  return `<button type="button" class="btn sec chico" style="width:100%" data-accion="cajaActualizar" ${C.cargando ? 'disabled' : ''}>
+  const E = esperaCaja();
+  if (E) {
+    const min = Math.floor((Date.now() - E.desde) / 60000);
+    return `<button type="button" class="btn sec chico boton-esperando" style="width:100%" disabled aria-busy="true">
+      <span class="girando-ic">${IC.sync(20)}</span> Cargando movimientos del ${h(fechaCortaISO(E.fecha))}…</button>
+    <span class="pequeno tenue" style="text-align:center">${E.estado ? 'Estado: <b>' + h(E.estado) + '</b>' + (E.detalle ? ' · ' + h(E.detalle) : '') : 'Señal enviada · esperando que empiece'}
+      · ${min < 1 ? 'hace menos de un minuto' : 'hace ' + min + ' min'}</span>
+    ${min >= 5 ? '<button type="button" class="enlace" style="align-self:center" data-accion="cajaDejarEsperar">Dejar de esperar</button>' : ''}`;
+  }
+  const err = S.cajaErrorAct && S.cajaErrorAct.fecha === C.fecha ? S.cajaErrorAct : null;
+  return `${err ? `<div class="tarjeta alerta" style="padding:10px 12px"><b class="pequeno">No se pudieron cargar los movimientos del ${h(fechaCortaISO(err.fecha))}: ${h(err.texto)}</b></div>` : ''}<button type="button" class="btn sec chico" style="width:100%" data-accion="cajaActualizar" ${C.cargando ? 'disabled' : ''}>
       <span class="${C.cargando ? 'girando-ic' : ''}">${IC.sync(20)}</span> ${C.cargando ? 'Leyendo…' : 'Volver a leer los movimientos'}</button>
     <span class="pequeno tenue" style="text-align:center">Movimientos de la pestaña "Movimientos de caja"${cuando ? ` · leídos a las ${h(cuando)}` : ''}</span>
     ${C.error ? `<div class="tarjeta alerta" style="padding:10px 12px"><b class="pequeno">${h(C.error)}</b></div>` : ''}`;
@@ -1031,7 +1122,10 @@ Object.assign(ACCIONES, {
   cajaHoy() { S.caja.fecha = hoyISO(); S.caja.confirmar = null; guardarCaja(); render(); cargarSiigo(false); },
   cajaTabla() { S.caja.tablaAbierta = !S.caja.tablaAbierta; guardarCaja(); render(); },
   cajaMovs() { S.caja.movsAbierto = !S.caja.movsAbierto; guardarCaja(); refrescarCaja(); },
-  cajaActualizar() { cargarSiigo(true); },
+  cajaActualizar() { if (!esperaCaja()) cargarSiigo(true); },
+  cajaDejarEsperar() {
+    if (confirm('¿Dejar de esperar? El botón se puede volver a pulsar, pero la actualización puede seguir en curso.')) dejarDeEsperar();
+  },
   cajaEditarBase() {
     const C = S.caja;
     C.editandoBase = true;
