@@ -137,7 +137,12 @@ async function cargarSiigo(forzar) {
     if (n !== cargaCaja) return;
     r._clave = clave;
     C.siigo = r;
-    if (forzar) aviso('Movimientos leídos de nuevo.');
+    if (forzar) {
+      const w = r.webhook || {};
+      aviso('Movimientos leídos de nuevo.' + (w.enviado ? ' Se pidió actualizar "Movimientos de caja" para esta fecha.'
+        : w.motivo === 'reciente' ? ' El aviso ya se mandó hace menos de un minuto.'
+        : w.motivo && w.motivo !== 'sin configurar' ? ' No se pudo mandar el aviso (' + w.motivo + ').' : ''), !!(w.motivo && !w.enviado && w.motivo !== 'sin configurar' && w.motivo !== 'reciente'));
+    }
   } catch (e) {
     if (n !== cargaCaja) return;
     if (e.codigo === 'NO_AUTORIZADO') S.sesionVencida = true;
