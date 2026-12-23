@@ -261,7 +261,7 @@ function navConta(activa) {
     <span class="conta-item sel-grupo">${IC.conta(22)}Contabilidad</span>
     ${sub('irCaja', 'Cuadre de caja', activa === 'caja')}
     ${sub('irCajaHist', 'Historial de cuadres', activa === 'cajaHist')}
-    ${esAdmin() ? sub('irContraste', 'Vendido contra entregado', activa === 'contraste') : ''}
+    ${esAdmin() ? sub('irHierro', 'Control de Hierro', activa === 'hierro') : ''}
     ${esAdmin() ? sub('irCemento', 'Control de cemento', activa === 'cemento') : ''}
     ${esAdmin() ? `<button type="button" class="conta-sub ${activa === 'alertas' ? 'sel' : ''}" data-accion="irAlertas" ${activa === 'alertas' ? 'aria-current="page"' : ''}>Alertas de facturación${S.af && S.af.pendientes ? ` <span class="af-num">${S.af.pendientes}</span>` : ''}</button>` : ''}
     ${esAdmin() ? item('irPanel', '', IC.panel(22), 'Panel de control', false) : ''}
