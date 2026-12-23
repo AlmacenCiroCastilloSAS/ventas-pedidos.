@@ -354,7 +354,11 @@ function calcular() {
 /* ======================================================================== */
 
 const vista = () => S.pila[S.pila.length - 1];
+// Módulos principales: pasar de uno a otro (por ejemplo, entre los submódulos
+// de Contabilidad) reemplaza la pantalla, así la flecha de volver lleva al inicio.
+const MODULOS_RAIZ = ['caja', 'cajaHist', 'cemento', 'hierro', 'alertas', 'contraste', 'clientes'];
 function ir(v) {
+  if (MODULOS_RAIZ.indexOf(v) >= 0 && MODULOS_RAIZ.indexOf(vista()) >= 0) { irRaiz(['inicio', v]); return; }
   S.pila.push(v);
   history.pushState({ n: S.pila.length }, '');
   render();
@@ -472,6 +476,7 @@ VISTAS.inicio = () => {
         <h1>Hola, ${h(u.nombre.split(' ')[0])}</h1>
         <p class="tenue" style="font-size:20px">¿Dónde vas a trabajar hoy?</p>
       </div>
+      ${typeof htmlAvisoCumples === 'function' ? htmlAvisoCumples() : ''}
       <button type="button" class="modo camion" data-accion="ir" data-v="camion">
         ${IC.camion(56)}
         <span><span class="nombre">Camión</span><br><span class="desc">Recorrido: cargue, entregas y pedidos</span></span>
@@ -480,6 +485,7 @@ VISTAS.inicio = () => {
         ${IC.tienda(56)}
         <span><span class="nombre">Punto de venta</span><br><span class="desc">Despachos en el local y la bodega</span></span>
       </button>
+      ${typeof htmlBotonClientes === 'function' ? htmlBotonClientes() : ''}
       ${esPC() ? `<button type="button" class="modo conta" data-accion="irCaja">
         <span class="fila">${IC.conta(40)}<span><span class="nombre" style="font-size:26px">Contabilidad</span><br><span class="desc">Cuadre de caja con Siigo</span></span></span>
       </button>` : `<button type="button" class="modo conta" disabled aria-disabled="true">
@@ -494,6 +500,7 @@ VISTAS.inicio = () => {
     pie: `
       ${pend ? `<button type="button" class="btn aviso-btn" data-accion="ir" data-v="cola"><span>Pendientes por enviar</span><span class="contador">${pend}</span></button>` : ''}
       <button type="button" class="btn sec" data-accion="ir" data-v="ajustes">${IC.ajustes()} Ajustes y cuenta</button>`,
+    despues: () => { if (typeof cliAlInicio === 'function') cliAlInicio(); },
   };
 };
 
