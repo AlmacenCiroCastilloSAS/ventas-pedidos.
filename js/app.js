@@ -356,7 +356,7 @@ function calcular() {
 const vista = () => S.pila[S.pila.length - 1];
 // Módulos principales: pasar de uno a otro (por ejemplo, entre los submódulos
 // de Contabilidad) reemplaza la pantalla, así la flecha de volver lleva al inicio.
-const MODULOS_RAIZ = ['caja', 'cajaHist', 'cemento', 'hierro', 'alertas', 'contraste', 'clientes'];
+const MODULOS_RAIZ = ['caja', 'cajaHist', 'cemento', 'hierro', 'alertas', 'contraste', 'clientes', 'inventario'];
 function ir(v) {
   if (MODULOS_RAIZ.indexOf(v) >= 0 && MODULOS_RAIZ.indexOf(vista()) >= 0) { irRaiz(['inicio', v]); return; }
   S.pila.push(v);
@@ -486,6 +486,7 @@ VISTAS.inicio = () => {
         <span><span class="nombre">Punto de venta</span><br><span class="desc">Despachos en el local y la bodega</span></span>
       </button>
       ${typeof htmlBotonClientes === 'function' ? htmlBotonClientes() : ''}
+      ${typeof htmlBotonInventario === 'function' ? htmlBotonInventario() : ''}
       ${esPC() ? `<button type="button" class="modo conta" data-accion="irCaja">
         <span class="fila">${IC.conta(40)}<span><span class="nombre" style="font-size:26px">Contabilidad</span><br><span class="desc">Cuadre de caja con Siigo</span></span></span>
       </button>` : `<button type="button" class="modo conta" disabled aria-disabled="true">
