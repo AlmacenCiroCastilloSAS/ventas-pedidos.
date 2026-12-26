@@ -31,6 +31,8 @@ const normI = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u
 const fmtI = (n) => (n === null || n === undefined || n === '' ? '' : Number(n).toLocaleString('es-CO', { maximumFractionDigits: 3 }));
 const fmtDif = (n) => (n > 0 ? '+' : n < 0 ? '−' : '') + fmtI(Math.abs(n));
 const redI = (n) => Math.round(n * 1000) / 1000;
+/** "1.0011306E7" (número largo que la hoja mostró en notación científica) → "10011306". */
+const refLimpia = (r) => { const t = String(r || '').trim(); return /^\d+(\.\d+)?E\+?\d+$/i.test(t) && isFinite(Number(t)) ? Number(t).toFixed(0) : t; };
 /** "2,5" → 2.5 · "" → null · inválido → NaN */
 function leerCant(t) {
   const s = String(t === null || t === undefined ? '' : t).trim().replace(/\s/g, '');
@@ -45,7 +47,7 @@ function leerCant(t) {
 function invProductos() {
   const D = S.inv.datos;
   if (!D) return [];
-  if (!D._prods) D._prods = D.productos.map((p) => ({ codigo: p[0], nombre: p[1], cat: p[2], ref: p[3], unidad: p[4], saldo: Number(p[5]) || 0, valor: p[6] }));
+  if (!D._prods) D._prods = D.productos.map((p) => ({ codigo: p[0], nombre: p[1], cat: p[2], ref: refLimpia(p[3]), unidad: p[4], saldo: Number(p[5]) || 0, valor: p[6] }));
   return D._prods;
 }
 const yoInv = () => (S.inv.datos && S.inv.datos.yo) || (yo() && yo().nombre) || '';
@@ -307,7 +309,7 @@ VISTAS.invConteo = () => {
   const aviso0 = cerrado ? '<div class="tarjeta amarilla" style="padding:10px 12px"><b>Este conteo ya se cerró. Solo se puede consultar.</b></div>' : '';
   const pie = `<div class="entre">${htmlEstadoInv()}<button type="button" class="btn chico sec" data-accion="invIrCierre">${S.inv.estado && S.inv.estado.puedeAdministrar && !cerrado ? 'Diferencias y cerrar' : 'Ver diferencias'}</button></div>`;
   if (esPC()) {
-    return { ancho: true, barra: barraInv(subConteo(), 'invVolver', tituloConteo()), cuerpo: aviso0 + htmlPlanilla(cerrado), pie,
+    return { completo: true, barra: barraInv(subConteo(), 'invVolver', tituloConteo()), cuerpo: aviso0 + htmlPlanilla(cerrado), pie,
       despues: () => { if (I0.alVolver) { I0.enfocar = I0.alVolver; I0.alVolver = ''; } if (I0.enfocar) { const el = appEl.querySelector('[data-inv-pc="' + CSS.escape(I0.enfocar) + '"]'); I0.enfocar = ''; if (el) { el.focus(); el.select(); } } } };
   }
   const cats = invCats();
@@ -420,12 +422,12 @@ function htmlTablaPC(xs, vis, cerrado) {
   const I0 = S.inv;
   if (!xs.length) return `<div class="tarjeta"><h2>${I0.buscar ? 'Nada coincide con «' + h(I0.buscar) + '»' : 'No hay productos con este filtro'}</h2></div>`;
   return `<div class="inv-tabla"><table>
-    <colgroup><col style="width:86px"><col><col style="width:110px"><col style="width:76px"><col style="width:80px"><col style="width:150px"><col style="width:120px"><col style="width:80px"><col style="width:96px"></colgroup>
-    <thead><tr><th>Código</th><th>Producto</th><th>Referencia</th><th>Unidad</th><th class="num">Siigo</th><th>Contaron otros</th><th class="num">Mi conteo</th><th class="num">Total</th><th class="num">Diferencia</th></tr></thead>
+    <colgroup><col class="c-cod"><col><col class="c-n"><col class="c-otros"><col class="c-in"><col class="c-n"><col class="c-dif"></colgroup>
+    <thead><tr><th>Código</th><th>Producto</th><th class="num">Siigo</th><th>Contaron otros</th><th class="num">Mi conteo</th><th class="num">Total</th><th class="num">Diferencia</th></tr></thead>
     <tbody>${vis.map((p) => {
       const c = celdasPC(p);
       return `<tr data-inv-fila="${h(p.codigo)}">
-        <td class="tenue">${h(p.codigo)}</td><td><b>${h(p.nombre)}</b></td><td class="tenue">${h(p.ref)}</td><td class="tenue">${h(p.unidad)}</td>
+        <td class="tenue">${h(p.codigo)}</td><td class="inv-prod"><b>${h(p.nombre)}</b>${p.ref || p.unidad ? `<span class="pequeno tenue">${h([p.ref ? 'Ref. ' + p.ref : '', p.unidad].filter(String).join(' · '))}</span>` : ''}</td>
         <td class="num">${fmtI(p.saldo)}</td><td class="pequeno" data-c="otros">${c.otros}</td>
         <td class="num"><input type="text" inputmode="decimal" autocomplete="off" class="inv-in" data-inv-pc="${h(p.codigo)}" value="${h(c.mio)}" aria-label="Mi conteo de ${h(p.nombre)}" ${cerrado ? 'disabled' : ''}></td>
         <td class="num" data-c="total"><b>${c.total}</b></td><td class="num" data-c="dif"><b>${c.dif}</b></td></tr>`;
